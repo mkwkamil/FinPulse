@@ -22,12 +22,62 @@ const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const EDIT_RESPONSE_SCHEMA = {
   type: 'OBJECT',
-  required: ['operations', 'explanation', 'questions'],
+  required: ['explanation', 'questions', 'addCategories', 'addDepartments', 'addCostLines', 'otherOperations'],
   properties: {
     explanation: { type: 'STRING' },
     questions: { type: 'ARRAY', items: { type: 'STRING' } },
-    operations: {
+    addCategories: {
       type: 'ARRAY',
+      description: 'Nowe kategorie kosztów do dodania (pusta tablica jeśli brak).',
+      items: {
+        type: 'OBJECT',
+        required: ['code', 'name'],
+        properties: {
+          code: { type: 'STRING', description: 'Krótki kod kategorii, np. ESG lub TECH' },
+          name: { type: 'STRING', description: 'Pełna nazwa kategorii' },
+        },
+      },
+    },
+    addDepartments: {
+      type: 'ARRAY',
+      description: 'Nowe działy do dodania (pusta tablica jeśli brak).',
+      items: {
+        type: 'OBJECT',
+        required: ['code', 'name', 'headcount', 'rentWeight'],
+        properties: {
+          code: { type: 'STRING', description: 'Krótki kod działu wielkimi literami, np. IT' },
+          name: { type: 'STRING', description: 'Pełna nazwa działu, np. IT i systemy' },
+          headcount: { type: 'NUMBER', description: 'Liczba osób / etatów z polecenia użytkownika (np. 2)' },
+          rentWeight: { type: 'NUMBER', description: 'Waga najmu w punktach z polecenia użytkownika (np. 10 lub 0)' },
+          colorHex: { type: 'STRING', description: 'Opcjonalny kolor #RRGGBB' },
+        },
+      },
+    },
+    addCostLines: {
+      type: 'ARRAY',
+      description: 'Nowe pozycje kosztów do dodania (pusta tablica jeśli brak).',
+      items: {
+        type: 'OBJECT',
+        required: ['name', 'catCode', 'behavior', 'calcMode', 'amount', 'allocMode', 'targetDeptCode', 'hasOwnSlider'],
+        properties: {
+          name: { type: 'STRING', description: 'Nazwa pozycji kosztowej, np. Licencje oprogramowania' },
+          catCode: { type: 'STRING', description: 'Kod kategorii: MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN lub nowa kategoria' },
+          behavior: { type: 'STRING', enum: ['FIXED', 'VARIABLE'] },
+          calcMode: {
+            type: 'STRING',
+            enum: ['MONTHLY_FIXED', 'ANNUAL_SPREAD', 'PCT_OF_REVENUE'],
+            description: 'MONTHLY_FIXED = kwota miesięczna, ANNUAL_SPREAD = kwota roczna /12, PCT_OF_REVENUE = ułamek przychodów np. 0.018',
+          },
+          amount: { type: 'NUMBER', description: 'Liczbowa kwota kosztu z polecenia (np. 4500 dla 4500 zł/mies., 24000 dla 24000 zł/rok, 0.018 dla 1.8%)' },
+          allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'] },
+          targetDeptCode: { type: 'STRING', description: 'Kod działu dla 100% alokacji (np. IT, ADM, SPRZ) lub pusty string przy HEADCOUNT/RENT' },
+          hasOwnSlider: { type: 'BOOLEAN' },
+        },
+      },
+    },
+    otherOperations: {
+      type: 'ARRAY',
+      description: 'Pozostałe operacje edycji/usuwania/alokacji/założeń (pusta tablica jeśli brak).',
       items: {
         type: 'OBJECT',
         required: ['type'],
@@ -35,11 +85,8 @@ const EDIT_RESPONSE_SCHEMA = {
           type: {
             type: 'STRING',
             enum: [
-              'ADD_DEPARTMENT',
               'UPDATE_DEPARTMENT',
               'REMOVE_DEPARTMENT',
-              'ADD_CATEGORY',
-              'ADD_COST_LINE',
               'UPDATE_COST_LINE',
               'REMOVE_COST_LINE',
               'SET_ALLOCATION_WEIGHTS',
@@ -47,22 +94,15 @@ const EDIT_RESPONSE_SCHEMA = {
               'UPDATE_METADATA',
             ],
           },
-          code: { type: 'STRING', description: 'Krótki kod wielkimi literami, np. IT dla działu lub TECH dla kategorii' },
-          name: { type: 'STRING', description: 'Pełna nazwa po polsku, np. "IT i systemy" lub "Licencje oprogramowania"' },
-          colorHex: { type: 'STRING', description: 'Kolor HEX #RRGGBB dla działu' },
-          headcount: { type: 'NUMBER', description: 'Liczba osób / etatów dla ADD_DEPARTMENT lub UPDATE_DEPARTMENT (np. 2). ZAWSZE wypełnij gdy użytkownik podaje liczbę osób/etatów!' },
-          rentWeight: { type: 'NUMBER', description: 'Waga najmu / powierzchni w punktach dla ADD_DEPARTMENT lub UPDATE_DEPARTMENT (np. 10).' },
-          catCode: { type: 'STRING', description: 'Kod kategorii kosztu (np. ADM, PER, MKS, MAT, PRZ, LOG, AMO, FIN) dla ADD_COST_LINE.' },
-          behavior: { type: 'STRING', enum: ['FIXED', 'VARIABLE'], description: 'FIXED = koszt stały, VARIABLE = koszt zmienny.' },
-          calcMode: {
-            type: 'STRING',
-            enum: ['MONTHLY_FIXED', 'ANNUAL_SPREAD', 'PCT_OF_REVENUE', 'MONTHLY_SERIES'],
-            description: 'MONTHLY_FIXED = kwota miesięczna, ANNUAL_SPREAD = kwota roczna dzielona na 12, PCT_OF_REVENUE = ułamek przychodów (np. 0.018 dla 1.8%).',
-          },
-          amount: { type: 'NUMBER', description: 'Kwota kosztu dla ADD_COST_LINE lub UPDATE_COST_LINE (np. 4500 dla 4500 zł/mies., 24000 dla 24000 zł/rok, 0.018 dla 1.8% przychodów). ZAWSZE wypełnij!' },
-          allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'], description: 'DIRECT = na dział/wagi, HEADCOUNT = wg obsady, RENT = wg najmu.' },
-          targetDeptCode: { type: 'STRING', description: 'Kod działu dla alokacji 100% (np. IT, ADM, SPRZ) przy allocMode=DIRECT.' },
-          hasOwnSlider: { type: 'BOOLEAN', description: 'Czy utworzyć osobny suwak symulacji What-If (domyślnie true).' },
+          code: { type: 'STRING' },
+          name: { type: 'STRING' },
+          headcount: { type: 'NUMBER' },
+          rentWeight: { type: 'NUMBER' },
+          catCode: { type: 'STRING' },
+          behavior: { type: 'STRING', enum: ['FIXED', 'VARIABLE'] },
+          calcMode: { type: 'STRING', enum: ['MONTHLY_FIXED', 'ANNUAL_SPREAD', 'PCT_OF_REVENUE', 'MONTHLY_SERIES'] },
+          amount: { type: 'NUMBER' },
+          allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'] },
           lineCode: { type: 'STRING' },
           reallocateToCode: { type: 'STRING' },
           weightsEntries: {
@@ -297,14 +337,13 @@ function buildEditSystemPrompt(): string {
     'Jesteś ekspertem FP&A wspierającym kontrolera finansowego w aplikacji FinPulse.',
     'Na podstawie polecenia użytkownika po polsku oraz struktury bieżącego modelu finansowego zwróć wyłącznie JSON zgodny ze schematem.',
     'Zasady KRYTYCZNE:',
-    '1. Używaj istniejących kodów działów i kategorii ze struktury modelu (np. PROD, LOG, MKT, SPRZ, ADM, FIN; kategorie MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN).',
-    '2. Jeśli użytkownik prosi o dodanie nowego działu I jednocześnie pozycji kosztowej przypisanej do tego działu, zwróć obie operacje w odpowiedniej kolejności (najpierw ADD_DEPARTMENT, potem ADD_COST_LINE z targetDeptCode).',
-    '3. ZAWSZE przepisuj wszystkie liczby z polecenia do właściwych pól numerycznych JSON: liczba osób/etatów -> headcount, waga najmu -> rentWeight, kwota kosztu -> amount! NIGDY nie zostawiaj amount=0 ani headcount=0 jeśli użytkownik podał liczbę!',
-    '4. Jeśli polecenie dotyczy wskaźnika procentowego (np. "1,8% przychodów"), użyj calcMode="PCT_OF_REVENUE" oraz amount jako ułamek dziesiętny (0.018).',
-    '5. Jeśli kwota jest roczna, użyj calcMode="ANNUAL_SPREAD" i pełną kwotę roczną w amount (np. 24000); jeśli miesięczna — calcMode="MONTHLY_FIXED" i kwotę miesięczną w amount (np. 4500).',
-    '6. Gdy brakuje kluczowych informacji i musiałbyś zgadywać kwotę lub typ kosztu, zostaw operations puste i zadaj krótkie pytania w questions.',
-    'Przykład poprawnego wyjścia dla "Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje 4 500 zł miesięcznie w 100% na IT":',
-    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"operations":[{"type":"ADD_DEPARTMENT","code":"IT","name":"IT","headcount":2,"rentWeight":10},{"type":"ADD_COST_LINE","name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}]}',
+    '1. Nowe kategorie wpisuj do tablicy addCategories, nowe działy do addDepartments, nowe pozycje kosztów do addCostLines, a pozostałe zmiany (edycje/usuwanie/alokacje) do otherOperations.',
+    '2. Używaj istniejących kodów działów i kategorii (np. PROD, LOG, MKT, SPRZ, ADM, FIN; kategorie MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN).',
+    '3. ZAWSZE wpisuj dokładne liczby z polecenia do pól: headcount (liczba osób/etatów), rentWeight (waga najmu), amount (kwota kosztu).',
+    '4. Dla % przychodów (np. "1,8% przychodów"): calcMode="PCT_OF_REVENUE", amount=0.018. Dla kwoty rocznej (np. "24 000 zł rocznie"): calcMode="ANNUAL_SPREAD", amount=24000. Dla miesięcznej ("4 500 zł miesięcznie"): calcMode="MONTHLY_FIXED", amount=4500.',
+    '5. Jeśli polecenie jest niejasne i brakuje kwoty, zostaw tablice operacji puste i zadaj krótkie pytania w questions.',
+    'Przykład dla "Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje 4 500 zł miesięcznie w 100% na IT":',
+    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"addCategories":[],"addDepartments":[{"code":"IT","name":"IT","headcount":2,"rentWeight":10}],"addCostLines":[{"name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}],"otherOperations":[]}',
   ].join('\n');
 }
 
@@ -460,12 +499,82 @@ export async function handleAiRequest(
     const rawObj = JSON.parse(jsonText) as Record<string, unknown>;
 
     if (mode === 'edit') {
-      const rawOps = Array.isArray(rawObj.operations)
-        ? (rawObj.operations as RawGeminiEditOp[])
+      const operations: SpecOperation[] = [];
+
+      const rawCats = Array.isArray(rawObj.addCategories)
+        ? (rawObj.addCategories as Array<{ code?: string; name?: string }>)
         : [];
-      const operations = rawOps
-        .map(convertRawOpToSpecOp)
-        .filter((x): x is SpecOperation => x !== null);
+      for (const c of rawCats) {
+        if (c.name || c.code) {
+          operations.push({
+            type: 'ADD_CATEGORY',
+            code: c.code ?? c.name ?? 'CAT',
+            name: c.name ?? c.code ?? 'Nowa kategoria',
+          });
+        }
+      }
+
+      const rawDepts = Array.isArray(rawObj.addDepartments)
+        ? (rawObj.addDepartments as Array<{
+            code?: string;
+            name?: string;
+            headcount?: number;
+            rentWeight?: number;
+            colorHex?: string;
+          }>)
+        : [];
+      for (const d of rawDepts) {
+        if (d.name || d.code) {
+          operations.push({
+            type: 'ADD_DEPARTMENT',
+            code: d.code ?? d.name ?? 'DEPT',
+            name: d.name ?? d.code ?? 'Nowy dział',
+            headcount: Number(d.headcount ?? 0) || 0,
+            rentWeight: Number(d.rentWeight ?? 0) || 0,
+            colorHex: d.colorHex,
+          });
+        }
+      }
+
+      const rawCosts = Array.isArray(rawObj.addCostLines)
+        ? (rawObj.addCostLines as Array<{
+            name?: string;
+            catCode?: string;
+            behavior?: 'FIXED' | 'VARIABLE';
+            calcMode?: 'MONTHLY_FIXED' | 'ANNUAL_SPREAD' | 'PCT_OF_REVENUE';
+            amount?: number;
+            allocMode?: 'DIRECT' | 'HEADCOUNT' | 'RENT';
+            targetDeptCode?: string;
+            hasOwnSlider?: boolean;
+          }>)
+        : [];
+      for (const cl of rawCosts) {
+        if (cl.name) {
+          operations.push({
+            type: 'ADD_COST_LINE',
+            name: cl.name,
+            catCode: cl.catCode ?? 'ADM',
+            behavior: cl.behavior === 'VARIABLE' ? 'VARIABLE' : 'FIXED',
+            calcMode: cl.calcMode ?? 'MONTHLY_FIXED',
+            amount: Number(cl.amount ?? 0) || 0,
+            allocMode: cl.allocMode ?? 'DIRECT',
+            targetDeptCode: cl.targetDeptCode?.trim() || undefined,
+            hasOwnSlider: cl.hasOwnSlider ?? true,
+          });
+        }
+      }
+
+      const rawOther = Array.isArray(rawObj.otherOperations)
+        ? (rawObj.otherOperations as RawGeminiEditOp[])
+        : Array.isArray(rawObj.operations)
+          ? (rawObj.operations as RawGeminiEditOp[])
+          : [];
+      operations.push(
+        ...rawOther
+          .map(convertRawOpToSpecOp)
+          .filter((x): x is SpecOperation => x !== null),
+      );
+
       parsedResult = {
         operations,
         explanation: String(rawObj.explanation ?? ''),
