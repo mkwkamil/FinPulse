@@ -84,6 +84,40 @@ export function summarizeSpecForAi(spec: AnyModelSpec): AiEditStructureSummary {
           unit: spec.metadata.currency,
         }));
 
+  const assumptions: Record<string, number> =
+    spec.kind === 'BETA'
+      ? {
+          citRate: spec.assumptions.citRate,
+          ovLimit: spec.assumptions.ovLimit,
+          ovMargin: spec.assumptions.ovMargin,
+          minCash: spec.assumptions.minCash,
+          dsoB2b: spec.assumptions.dsoB2b,
+          dsoOnline: spec.assumptions.dsoOnline,
+          dpoRaw: spec.assumptions.dpoRaw,
+          avgWage: spec.assumptions.avgWage,
+          zusRate: spec.assumptions.zusRate,
+          rentMonthly: spec.assumptions.rentMonthly,
+          salesFixedMonthly: spec.assumptions.salesFixedMonthly,
+          otherFixedMonthly: spec.assumptions.otherFixedMonthly,
+          mktPerfRate: spec.assumptions.mktPerfRate,
+          subcontractRate: spec.assumptions.subcontractRate,
+          procCost: spec.assumptions.procCost,
+          onlineShare: spec.assumptions.onlineShare,
+          exportShare: spec.assumptions.exportShare,
+          q4Share: spec.assumptions.q4Share,
+          capexAmount: spec.assumptions.capexAmount,
+          capexMonth: spec.assumptions.capexMonth,
+          loanAmount: spec.assumptions.loanAmount,
+          loanMargin: spec.assumptions.loanMargin,
+          wibor3m: spec.assumptions.wibor3m,
+          wibor1m: spec.assumptions.wibor1m,
+        }
+      : {
+          citRate: spec.nonOperating.citRate,
+          ovLimit: spec.nonOperating.ovLimit,
+          minCash: spec.nonOperating.minCash,
+        };
+
   return {
     modelKind: spec.kind,
     companyName: spec.metadata.companyName,
@@ -101,6 +135,8 @@ export function summarizeSpecForAi(spec: AnyModelSpec): AiEditStructureSummary {
       shortName: c.shortName,
     })),
     costLines,
+    assumptions,
+    ...(spec.kind === 'BETA' ? { rawPricesQ: [...spec.assumptions.rawPricesQ] as [number, number, number, number] } : {}),
     periodCount: spec.metadata.periodHeaders.length,
   };
 }

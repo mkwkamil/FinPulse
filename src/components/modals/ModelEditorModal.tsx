@@ -103,6 +103,26 @@ const AI_PROMPT_TEMPLATES: AiPromptTemplate[] = [
     prompt: 'Dodaj koszt Ubezpieczenie majątku 36 000 zł rocznie dzielony wg najmu oraz Audyt finansowy 18 000 zł rocznie w 100% na Administrację',
   },
   {
+    category: 'costs',
+    title: 'Koszt jednorazowy (Targi w marcu)',
+    prompt: 'Dodaj jednorazowy koszt Targi branżowe 45 000 zł w marcu w kategorii MKS, 100% na Marketing',
+  },
+  {
+    category: 'costs',
+    title: 'Koszt okresowy (ERP IV–IX)',
+    prompt: 'Dodaj koszt Wdrożenie ERP 12 000 zł miesięcznie od kwietnia do września w kategorii ADM w 100% na Administrację',
+  },
+  {
+    category: 'finance',
+    title: 'Podwyżka pensji +10% i czynsz -10%',
+    prompt: 'Podnieś średnie wynagrodzenie brutto o 10% oraz zmniejsz miesięczny czynsz o 10%',
+  },
+  {
+    category: 'finance',
+    title: 'Przesunięcie CAPEX + surowiec Q3–Q4',
+    prompt: 'Przesuń realizację inwestycji CAPEX na wrzesień (miesiąc 9) i podnieś cenę surowca S w Q3 i Q4 do 48 zł/kg',
+  },
+  {
     category: 'finance',
     title: 'CIT 9% + minimalna gotówka',
     prompt: 'Zmień stawkę podatku CIT na 9% (mały podatnik) i zwiększ minimalną gotówkę do 300 000 zł',

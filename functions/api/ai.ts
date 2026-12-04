@@ -20,6 +20,7 @@ const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const ALLOWED_ASSUMPTION_KEYS = [
   'citRate',
   'ovLimit',
+  'ovMargin',
   'minCash',
   'dsoB2b',
   'dsoOnline',
@@ -36,7 +37,9 @@ const ALLOWED_ASSUMPTION_KEYS = [
   'exportShare',
   'q4Share',
   'capexAmount',
+  'capexMonth',
   'loanAmount',
+  'loanMargin',
   'wibor3m',
   'wibor1m',
 ] as const;
@@ -53,6 +56,7 @@ const EDIT_RESPONSE_SCHEMA = {
     'updateProducts',
     'addCostLines',
     'setAssumptions',
+    'setRawPricesQ',
     'otherOperations',
   ],
   properties: {
@@ -157,12 +161,14 @@ const EDIT_RESPONSE_SCHEMA = {
           allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'] },
           targetDeptCode: { type: 'STRING', description: 'Kod działu dla 100% alokacji (np. IT, ADM, SPRZ) lub pusty string przy HEADCOUNT/RENT' },
           hasOwnSlider: { type: 'BOOLEAN' },
+          startMonth: { type: 'NUMBER', description: 'Opcjonalny miesiąc startu (1-12) dla kosztu jednorazowego lub okresowego. Dla kosztu całorocznego pomiń lub ustaw 1.' },
+          endMonth: { type: 'NUMBER', description: 'Opcjonalny miesiąc końca (1-12). Dla kosztu jednorazowego w marcu: startMonth=3, endMonth=3. Dla IV-IX: startMonth=4, endMonth=9.' },
         },
       },
     },
     setAssumptions: {
       type: 'ARRAY',
-      description: 'Zmiany globalnych założeń finansowych i operacyjnych (CIT, overdraft, minimalna gotówka, DSO/DPO, płace, czynsz, CAPEX) — pusta tablica jeśli brak.',
+      description: 'Zmiany globalnych założeń finansowych i operacyjnych (CIT, overdraft, minimalna gotówka, DSO/DPO, płace, czynsz, CAPEX, miesiąc CAPEX, marże kredytu) — pusta tablica jeśli brak.',
       items: {
         type: 'OBJECT',
         required: ['key', 'value'],
@@ -173,8 +179,20 @@ const EDIT_RESPONSE_SCHEMA = {
           },
           value: {
             type: 'NUMBER',
-            description: 'Wartość liczbowa (dla stawek % zawsze jako ułamek, np. 9% = 0.09; dla kwot w PLN np. 4000000; dla dni np. 45).',
+            description: 'Wartość liczbowa (dla stawek % zawsze jako ułamek, np. 9% = 0.09; dla kwot w PLN np. 4000000; dla dni np. 45; dla miesiąca 1-12).',
           },
+        },
+      },
+    },
+    setRawPricesQ: {
+      type: 'ARRAY',
+      description: 'Zmiany kwartalnych cen surowca S (PLN/kg) w Q1-Q4 — pusta tablica jeśli brak.',
+      items: {
+        type: 'OBJECT',
+        required: ['quarter', 'price'],
+        properties: {
+          quarter: { type: 'NUMBER', description: 'Numer kwartału: 1, 2, 3 lub 4' },
+          price: { type: 'NUMBER', description: 'Cena surowca S w PLN/kg, np. 48' },
         },
       },
     },
@@ -311,17 +329,17 @@ function buildEditSystemPrompt(): string {
     'Jesteś ekspertem FP&A wspierającym kontrolera finansowego w aplikacji FinPulse.',
     'Na podstawie polecenia użytkownika po polsku oraz struktury bieżącego modelu finansowego zwróć wyłącznie JSON zgodny ze schematem.',
     'Zasady KRYTYCZNE:',
-    '1. Używaj właściwych tablic: addCategories (nowe kategorie), addDepartments (nowe działy), updateDepartments (zmiana etatów/najmu istniejącego działu), addProducts (nowe produkty), updateProducts (zmiana ceny/wolumenu istniejącego produktu), addCostLines (nowe koszty), setAssumptions (zmiana założeń finansowych), otherOperations (usuwanie, zmiana alokacji, zmiana nazwy spółki/tytułu/waluty).',
+    '1. Używaj właściwych tablic: addCategories (nowe kategorie), addDepartments (nowe działy), updateDepartments (zmiana etatów/najmu istniejącego działu), addProducts (nowe produkty), updateProducts (zmiana ceny/wolumenu istniejącego produktu), addCostLines (nowe koszty — także jednorazowe i okresowe przez startMonth/endMonth), setAssumptions (zmiana założeń finansowych), setRawPricesQ (kwartalne ceny surowca S w Q1-Q4), otherOperations (usuwanie, zmiana alokacji, zmiana nazwy spółki/tytułu/waluty).',
     '2. Używaj wyłącznie kodów ze struktury modelu: działy (np. PROD, LOG, MKT, SPRZ, ADM, FIN), produkty (np. PROD_X, PROD_Y, PROD_Z), kategorie (MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN lub nowo dodana kategoria).',
-    '3. ZAWSZE wpisuj dokładne liczby z polecenia do pól numerycznych (headcount, rentWeight, annualVolume, netPrice, amount, value). Nigdy nie zostawiaj 0 jeśli użytkownik podał liczbę.',
-    '4. Jednostki i ułamki:',
-    '   - Dla kosztu % przychodów (np. "1,8% przychodów"): calcMode="PCT_OF_REVENUE", amount=0.018.',
-    '   - Dla kosztu rocznego ("24 000 zł rocznie"): calcMode="ANNUAL_SPREAD", amount=24000.',
-    '   - Dla kosztu miesięcznego ("4 500 zł miesięcznie"): calcMode="MONTHLY_FIXED", amount=4500.',
-    '   - Słownik kluczy setAssumptions: citRate (stawka CIT jako ułamek, np. 9% = 0.09, 19% = 0.19), ovLimit (limit overdraftu w PLN, np. 4000000), minCash (minimalna gotówka w PLN, np. 300000), dsoB2b (termin należności B2B w dniach), dsoOnline (termin należności online w dniach), dpoRaw (termin płatności dostawcom surowca w dniach), avgWage (średnia pensja brutto / etat miesięcznie w PLN), zusRate (narzut ZUS jako ułamek, np. 0.205), rentMonthly (czynsz miesięczny w PLN), salesFixedMonthly (stałe koszty sprzedaży / mies.), otherFixedMonthly (pozostałe koszty stałe / mies.), mktPerfRate (marketing performance jako ułamek przychodów), subcontractRate (podwykonawcy jako ułamek przychodów), procCost (koszt przetwórstwa PLN/kg), onlineShare (udział sprzedaży online jako ułamek), exportShare (udział eksportu jako ułamek), q4Share (udział Q4 jako ułamek), capexAmount (CAPEX w PLN), loanAmount (kredyt inwestycyjny w PLN), wibor3m/wibor1m (jako ułamek).',
-    '5. Jeśli polecenie jest niejasne lub brakuje kluczowej liczby, zostaw tablice operacji puste i zadaj krótkie pytania po polsku w questions.',
+    '3. ZAWSZE wpisuj dokładne liczby do pól numerycznych. Jeśli użytkownik poda zmianę względną (np. "podnieś średnią pensję o 10%", "obniż czynsz o 15%", "wydłuż DPO o 15 dni"), odczytaj bieżącą wartość ze structure.assumptions (lub structure.products / structure.rawPricesQ), wylicz dokładną nową wartość i wpisz ją do wyniku.',
+    '4. Koszty jednorazowe i harmonogramy (addCostLines):',
+    '   - Koszt całoroczny: calcMode="MONTHLY_FIXED" (kwota/mies.), "ANNUAL_SPREAD" (kwota/rok /12) lub "PCT_OF_REVENUE" (ułamek przychodów, np. 0.018).',
+    '   - Koszt jednorazowy w konkretnym miesiącu (np. "Targi 45 000 zł w marcu"): calcMode="MONTHLY_FIXED", amount=45000, startMonth=3, endMonth=3.',
+    '   - Koszt w wybranym zakresie miesięcy (np. "Wdrożenie ERP 12 000 zł/mies. od kwietnia do września"): calcMode="MONTHLY_FIXED", amount=12000, startMonth=4, endMonth=9.',
+    '5. Słownik kluczy setAssumptions: citRate (ułamek, 9% = 0.09), ovLimit (PLN), ovMargin (marża overdraftu, ułamek), minCash (PLN), dsoB2b (dni), dsoOnline (dni), dpoRaw (dni), avgWage (PLN/mies./etat), zusRate (ułamek), rentMonthly (PLN/mies.), salesFixedMonthly (PLN/mies.), otherFixedMonthly (PLN/mies.), mktPerfRate (ułamek), subcontractRate (ułamek), procCost (PLN/kg), onlineShare (ułamek), exportShare (ułamek), q4Share (ułamek), capexAmount (PLN), capexMonth (numer miesiąca 1-12), loanAmount (PLN), loanMargin (marża kredytu, ułamek), wibor3m/wibor1m (ułamek).',
+    '6. Jeśli polecenie jest niejasne lub brakuje kluczowej liczby, zostaw tablice operacji puste i zadaj krótkie pytania po polsku w questions.',
     'Przykład dla "Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje 4 500 zł miesięcznie w 100% na IT":',
-    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"addCategories":[],"addDepartments":[{"code":"IT","name":"IT","headcount":2,"rentWeight":10}],"updateDepartments":[],"addProducts":[],"updateProducts":[],"addCostLines":[{"name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}],"setAssumptions":[],"otherOperations":[]}',
+    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"addCategories":[],"addDepartments":[{"code":"IT","name":"IT","headcount":2,"rentWeight":10}],"updateDepartments":[],"addProducts":[],"updateProducts":[],"addCostLines":[{"name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}],"setAssumptions":[],"setRawPricesQ":[],"otherOperations":[]}',
   ].join('\n');
 }
 
@@ -567,21 +585,59 @@ export async function handleAiRequest(
           allocMode?: 'DIRECT' | 'HEADCOUNT' | 'RENT';
           targetDeptCode?: string;
           hasOwnSlider?: boolean;
+          startMonth?: number;
+          endMonth?: number;
         }>)
       : [];
     for (const cl of rawCosts) {
       if (cl.name) {
-        operations.push({
-          type: 'ADD_COST_LINE',
-          name: cl.name,
-          catCode: cl.catCode ?? 'ADM',
-          behavior: cl.behavior === 'VARIABLE' ? 'VARIABLE' : 'FIXED',
-          calcMode: cl.calcMode ?? 'MONTHLY_FIXED',
-          amount: Number(cl.amount ?? 0) || 0,
-          allocMode: cl.allocMode ?? 'DIRECT',
-          targetDeptCode: cl.targetDeptCode?.trim() || undefined,
-          hasOwnSlider: cl.hasOwnSlider ?? true,
-        });
+        const amount = Number(cl.amount ?? 0) || 0;
+        const hasStart = cl.startMonth !== undefined && Number.isFinite(Number(cl.startMonth));
+        const hasEnd = cl.endMonth !== undefined && Number.isFinite(Number(cl.endMonth));
+        const sMonth = hasStart ? Math.max(1, Math.min(12, Math.round(Number(cl.startMonth)))) : 1;
+        const eMonth = hasEnd
+          ? Math.max(sMonth, Math.min(12, Math.round(Number(cl.endMonth))))
+          : hasStart
+            ? sMonth
+            : 12;
+        const isPartialSchedule =
+          (hasStart || hasEnd) &&
+          !(sMonth === 1 && eMonth === 12) &&
+          cl.calcMode !== 'PCT_OF_REVENUE';
+
+        if (isPartialSchedule) {
+          const activeMonths = eMonth - sMonth + 1;
+          const perMonth =
+            cl.calcMode === 'ANNUAL_SPREAD' ? amount / Math.max(1, activeMonths) : amount;
+          const monthlyAmounts = Array.from({ length: 12 }, (_, idx) => {
+            const m = idx + 1;
+            return m >= sMonth && m <= eMonth ? perMonth : 0;
+          });
+          operations.push({
+            type: 'ADD_COST_LINE',
+            name: cl.name,
+            catCode: cl.catCode ?? 'ADM',
+            behavior: cl.behavior === 'VARIABLE' ? 'VARIABLE' : 'FIXED',
+            calcMode: 'MONTHLY_SERIES',
+            amount: perMonth,
+            monthlyAmounts,
+            allocMode: cl.allocMode ?? 'DIRECT',
+            targetDeptCode: cl.targetDeptCode?.trim() || undefined,
+            hasOwnSlider: cl.hasOwnSlider ?? true,
+          });
+        } else {
+          operations.push({
+            type: 'ADD_COST_LINE',
+            name: cl.name,
+            catCode: cl.catCode ?? 'ADM',
+            behavior: cl.behavior === 'VARIABLE' ? 'VARIABLE' : 'FIXED',
+            calcMode: cl.calcMode ?? 'MONTHLY_FIXED',
+            amount,
+            allocMode: cl.allocMode ?? 'DIRECT',
+            targetDeptCode: cl.targetDeptCode?.trim() || undefined,
+            hasOwnSlider: cl.hasOwnSlider ?? true,
+          });
+        }
       }
     }
 
@@ -595,6 +651,30 @@ export async function handleAiRequest(
           key: a.key as never,
           value: Number(a.value),
         });
+      }
+    }
+
+    const rawPricesArr = Array.isArray(rawObj.setRawPricesQ)
+      ? (rawObj.setRawPricesQ as Array<{ quarter?: number; price?: number }>)
+      : [];
+    if (rawPricesArr.length > 0) {
+      const qPatch: { q1?: number; q2?: number; q3?: number; q4?: number } = {};
+      for (const item of rawPricesArr) {
+        const q = Math.round(Number(item.quarter));
+        const price = Number(item.price);
+        if (!Number.isFinite(price)) continue;
+        if (q === 1) qPatch.q1 = price;
+        else if (q === 2) qPatch.q2 = price;
+        else if (q === 3) qPatch.q3 = price;
+        else if (q === 4) qPatch.q4 = price;
+      }
+      if (
+        qPatch.q1 !== undefined ||
+        qPatch.q2 !== undefined ||
+        qPatch.q3 !== undefined ||
+        qPatch.q4 !== undefined
+      ) {
+        operations.push({ type: 'SET_RAW_PRICES_Q', ...qPatch });
       }
     }
 

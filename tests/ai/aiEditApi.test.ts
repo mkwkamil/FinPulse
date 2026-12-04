@@ -14,8 +14,8 @@ function createMemoryKv(): KVNamespaceLike {
   };
 }
 
-describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies. w KV', () => {
-  it('egzekwuje fail-closed bez KV, zwraca poprawne headcount/amount, respektuje limit 50 i obejście BYOK', async () => {
+describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 250/mies. w KV', () => {
+  it('egzekwuje fail-closed bez KV, zwraca poprawne headcount/amount, respektuje limit 250 i obejście BYOK', async () => {
     const now = new Date('2027-03-10T12:00:00Z');
 
     // 1. Fail-closed gdy jest klucz właściciela, ale brak AI_QUOTA
@@ -79,8 +79,27 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
                           targetDeptCode: 'IT',
                           hasOwnSlider: true,
                         },
+                        {
+                          name: 'Targi branżowe',
+                          catCode: 'MKS',
+                          behavior: 'FIXED',
+                          calcMode: 'MONTHLY_FIXED',
+                          amount: 45000,
+                          allocMode: 'DIRECT',
+                          targetDeptCode: 'MKT',
+                          hasOwnSlider: true,
+                          startMonth: 3,
+                          endMonth: 3,
+                        },
                       ],
-                      setAssumptions: [{ key: 'citRate', value: 0.09 }],
+                      setAssumptions: [
+                        { key: 'citRate', value: 0.09 },
+                        { key: 'capexMonth', value: 9 },
+                      ],
+                      setRawPricesQ: [
+                        { quarter: 3, price: 48 },
+                        { quarter: 4, price: 48 },
+                      ],
                       otherOperations: [],
                     }),
                   },
@@ -108,28 +127,40 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
           type: string;
           headcount?: number;
           amount?: number;
+          calcMode?: string;
+          monthlyAmounts?: number[];
           key?: string;
           value?: number;
+          q3?: number;
+          q4?: number;
           patch?: { headcount?: number; netPrice?: number };
         }>;
       };
       quota: { editsUsed: number; editsRemaining: number };
     };
-    expect(body.result.operations).toHaveLength(5);
+    expect(body.result.operations).toHaveLength(8);
     expect(body.result.operations[0].headcount).toBe(2);
     expect(body.result.operations[1].type).toBe('UPDATE_DEPARTMENT');
     expect(body.result.operations[1].patch?.headcount).toBe(6);
     expect(body.result.operations[2].type).toBe('UPDATE_PRODUCT');
     expect(body.result.operations[2].patch?.netPrice).toBe(130);
     expect(body.result.operations[3].amount).toBe(4500);
-    expect(body.result.operations[4].type).toBe('SET_ASSUMPTION');
-    expect(body.result.operations[4].key).toBe('citRate');
-    expect(body.result.operations[4].value).toBe(0.09);
+    expect(body.result.operations[4].calcMode).toBe('MONTHLY_SERIES');
+    expect(body.result.operations[4].monthlyAmounts?.[2]).toBe(45000);
+    expect(body.result.operations[4].monthlyAmounts?.[0]).toBe(0);
+    expect(body.result.operations[5].type).toBe('SET_ASSUMPTION');
+    expect(body.result.operations[5].key).toBe('citRate');
+    expect(body.result.operations[5].value).toBe(0.09);
+    expect(body.result.operations[6].key).toBe('capexMonth');
+    expect(body.result.operations[6].value).toBe(9);
+    expect(body.result.operations[7].type).toBe('SET_RAW_PRICES_Q');
+    expect(body.result.operations[7].q3).toBe(48);
+    expect(body.result.operations[7].q4).toBe(48);
     expect(body.quota.editsUsed).toBe(1);
-    expect(body.quota.editsRemaining).toBe(49);
+    expect(body.quota.editsRemaining).toBe(249);
 
-    // 4. Gdy KV osiągnie 50 -> 429 QUOTA_EXCEEDED
-    await kv.put('quota:edit:2027-03', '50');
+    // 4. Gdy KV osiągnie 250 -> 429 QUOTA_EXCEEDED
+    await kv.put('quota:edit:2027-03', '250');
     const blockedRes = await handleAiRequest(
       new Request('https://finpulse.pages.dev/api/ai', {
         method: 'POST',
@@ -141,7 +172,7 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
     );
     expect(blockedRes.status).toBe(429);
 
-    // 5. Własny klucz BYOK omija limit 50
+    // 5. Własny klucz BYOK omija limit 250
     const byokRes = await handleAiRequest(
       new Request('https://finpulse.pages.dev/api/ai', {
         method: 'POST',
@@ -167,8 +198,8 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
       editsLimit: number;
       authenticatedUser: string | null;
     };
-    expect(quotaJson.editsUsed).toBe(50);
-    expect(quotaJson.editsLimit).toBe(50);
+    expect(quotaJson.editsUsed).toBe(250);
+    expect(quotaJson.editsLimit).toBe(250);
     expect(quotaJson.authenticatedUser).toBe('cfo@firma.pl');
   });
 });

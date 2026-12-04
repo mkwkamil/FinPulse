@@ -158,6 +158,28 @@ describe('Stage A — Parametryczny Builder BETA, operacje struktury i własne p
         key: 'ovLimit',
         value: 4_000_000,
       },
+      {
+        type: 'SET_ASSUMPTION',
+        key: 'capexMonth',
+        value: 9,
+      },
+      {
+        type: 'SET_RAW_PRICES_Q',
+        q3: 48,
+        q4: 48,
+      },
+      {
+        type: 'ADD_COST_LINE',
+        name: 'Targi branżowe',
+        catCode: 'MKS',
+        behavior: 'FIXED',
+        calcMode: 'MONTHLY_SERIES',
+        amount: 45_000,
+        monthlyAmounts: [0, 0, 45_000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        allocMode: 'DIRECT',
+        targetDeptCode: 'MKT',
+        hasOwnSlider: true,
+      },
     ]);
 
     const { bytes } = await buildWorkbookBytesFromSpec(nextSpec);
@@ -166,6 +188,7 @@ describe('Stage A — Parametryczny Builder BETA, operacje struktury i własne p
       expect(session.baseAudit.contract.valid).toBe(true);
       expect(session.baseAudit.parity.mismatchCount).toBe(0);
       expect(session.baseAudit.integrity.maxBalanceDiff).toBeLessThan(0.01);
+      expect(session.baseAudit.integrity.maxCfVsBsDiff).toBeLessThan(0.01);
 
       const d = session.baseDomain!;
       const prodX = d.products.find((p) => p.code === 'PROD_X');
@@ -176,6 +199,9 @@ describe('Stage A — Parametryczny Builder BETA, operacje struktury i własne p
       if (reExtracted.kind === 'BETA') {
         expect(reExtracted.assumptions.citRate).toBeCloseTo(0.09, 4);
         expect(reExtracted.assumptions.ovLimit).toBeCloseTo(4_000_000, 2);
+        expect(reExtracted.assumptions.capexMonth).toBe(9);
+        expect(reExtracted.assumptions.rawPricesQ[2]).toBeCloseTo(48, 2);
+        expect(reExtracted.assumptions.rawPricesQ[3]).toBeCloseTo(48, 2);
       }
     } finally {
       session.destroy();

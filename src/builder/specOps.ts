@@ -82,6 +82,13 @@ export type SpecOperation =
       value: number;
     }
   | {
+      type: 'SET_RAW_PRICES_Q';
+      q1?: number;
+      q2?: number;
+      q3?: number;
+      q4?: number;
+    }
+  | {
       type: 'ADD_PRODUCT';
       code?: string;
       name: string;
@@ -154,9 +161,10 @@ export function cloneSpec<T extends AnyModelSpec>(spec: T): T {
   return JSON.parse(JSON.stringify(spec)) as T;
 }
 
-const ASSUMPTION_LABELS_PL: Record<string, { label: string; kind: 'pct' | 'pln' | 'days' | 'num' }> = {
+const ASSUMPTION_LABELS_PL: Record<string, { label: string; kind: 'pct' | 'pln' | 'days' | 'month' | 'num' }> = {
   citRate: { label: 'Stawka CIT', kind: 'pct' },
   ovLimit: { label: 'Limit kredytu w rachunku (overdraft)', kind: 'pln' },
+  ovMargin: { label: 'Marża overdraftu', kind: 'pct' },
   minCash: { label: 'Minimalna gotówka', kind: 'pln' },
   dsoB2b: { label: 'Termin płatności B2B (DSO)', kind: 'days' },
   dsoOnline: { label: 'Termin płatności Online (DSO)', kind: 'days' },
@@ -173,7 +181,9 @@ const ASSUMPTION_LABELS_PL: Record<string, { label: string; kind: 'pct' | 'pln' 
   exportShare: { label: 'Udział eksportu', kind: 'pct' },
   q4Share: { label: 'Udział Q4 w sprzedaży', kind: 'pct' },
   capexAmount: { label: 'Nakłady inwestycyjne (CAPEX)', kind: 'pln' },
+  capexMonth: { label: 'Miesiąc realizacji CAPEX', kind: 'month' },
   loanAmount: { label: 'Kwota kredytu inwestycyjnego', kind: 'pln' },
+  loanMargin: { label: 'Marża kredytu inwestycyjnego', kind: 'pct' },
   wibor3m: { label: 'WIBOR 3M', kind: 'pct' },
   wibor1m: { label: 'WIBOR 1M', kind: 'pct' },
 };
@@ -183,6 +193,7 @@ function formatAssumptionValue(key: string, value: number): string {
   if (!meta) return String(value);
   if (meta.kind === 'pct') return `${(value * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
   if (meta.kind === 'days') return `${value} dni`;
+  if (meta.kind === 'month') return `miesiąc ${Math.round(value)}`;
   if (meta.kind === 'pln') return `${value.toLocaleString('pl-PL')} PLN`;
   return String(value);
 }
@@ -209,7 +220,26 @@ export function describeSpecOperation(op: SpecOperation): string {
           : op.calcMode === 'ANNUAL_SPREAD'
             ? `${op.amount.toLocaleString('pl-PL')} / rok`
             : op.calcMode === 'MONTHLY_SERIES'
-              ? 'seria miesięczna'
+              ? (() => {
+                  const arr = op.monthlyAmounts ?? [];
+                  const nonZero = arr
+                    .map((v, i) => ({ v, m: i + 1 }))
+                    .filter((x) => Math.abs(x.v) > 1e-6);
+                  if (nonZero.length === 1) {
+                    return `${nonZero[0].v.toLocaleString('pl-PL')} jednorazowo w mies. ${nonZero[0].m}`;
+                  }
+                  if (nonZero.length > 1) {
+                    const first = nonZero[0].m;
+                    const last = nonZero[nonZero.length - 1].m;
+                    const allSame = nonZero.every((x) => Math.abs(x.v - nonZero[0].v) < 1e-6);
+                    if (allSame && last - first + 1 === nonZero.length) {
+                      return `${nonZero[0].v.toLocaleString('pl-PL')} / mies. (mies. ${first}–${last})`;
+                    }
+                    const total = nonZero.reduce((s, x) => s + x.v, 0);
+                    return `harmonogram ${total.toLocaleString('pl-PL')} / rok`;
+                  }
+                  return 'seria miesięczna';
+                })()
               : `${op.amount.toLocaleString('pl-PL')} / mies.`;
       const alloc =
         op.allocMode === 'HEADCOUNT'
@@ -231,6 +261,14 @@ export function describeSpecOperation(op: SpecOperation): string {
       const keyStr = String(op.key);
       const label = ASSUMPTION_LABELS_PL[keyStr]?.label ?? keyStr;
       return `Ustaw założenie: ${label} = ${formatAssumptionValue(keyStr, op.value)}`;
+    }
+    case 'SET_RAW_PRICES_Q': {
+      const parts: string[] = [];
+      if (op.q1 !== undefined) parts.push(`Q1: ${op.q1.toLocaleString('pl-PL')} PLN/kg`);
+      if (op.q2 !== undefined) parts.push(`Q2: ${op.q2.toLocaleString('pl-PL')} PLN/kg`);
+      if (op.q3 !== undefined) parts.push(`Q3: ${op.q3.toLocaleString('pl-PL')} PLN/kg`);
+      if (op.q4 !== undefined) parts.push(`Q4: ${op.q4.toLocaleString('pl-PL')} PLN/kg`);
+      return `Ustaw ceny surowca S (${parts.join(', ')})`;
     }
     case 'ADD_PRODUCT':
       return `Dodaj produkt "${op.name}" (${op.annualVolume.toLocaleString('pl-PL')} ${op.unit ?? 'kg'}/rok × ${op.netPrice.toLocaleString('pl-PL')} PLN)`;
@@ -524,7 +562,11 @@ export function applySpecOperations(
       case 'SET_ASSUMPTION': {
         if (next.kind === 'BETA') {
           if (op.key in next.assumptions && op.key !== 'rawPricesQ') {
-            (next.assumptions as unknown as Record<string, number>)[op.key] = op.value;
+            const val =
+              op.key === 'capexMonth' || op.key === 'loanFirstRepMonth'
+                ? Math.max(1, Math.min(12, Math.round(op.value)))
+                : op.value;
+            (next.assumptions as unknown as Record<string, number>)[op.key] = val;
           } else {
             throw new Error(`Nieznane założenie BETA: "${String(op.key)}".`);
           }
@@ -535,6 +577,21 @@ export function applySpecOperations(
           else {
             warnings.push(`Założenie "${String(op.key)}" dotyczy tylko modelu produkcyjnego BETA.`);
           }
+        }
+        appliedSummaries.push(describeSpecOperation(op));
+        break;
+      }
+
+      case 'SET_RAW_PRICES_Q': {
+        if (next.kind === 'BETA') {
+          const cur = [...next.assumptions.rawPricesQ] as [number, number, number, number];
+          if (op.q1 !== undefined) cur[0] = Math.max(0, Number(op.q1) || 0);
+          if (op.q2 !== undefined) cur[1] = Math.max(0, Number(op.q2) || 0);
+          if (op.q3 !== undefined) cur[2] = Math.max(0, Number(op.q3) || 0);
+          if (op.q4 !== undefined) cur[3] = Math.max(0, Number(op.q4) || 0);
+          next.assumptions.rawPricesQ = cur;
+        } else {
+          warnings.push('Ceny kwartalne surowca S dotyczą tylko modelu produkcyjnego BETA.');
         }
         appliedSummaries.push(describeSpecOperation(op));
         break;

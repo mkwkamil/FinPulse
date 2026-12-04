@@ -1,7 +1,7 @@
 import type { SpecOperation } from '@/builder/specOps';
 import type { AllocRuleMode, CustomCostCalcMode } from '@/builder/modelSpec';
 
-export const AI_EDIT_MONTHLY_LIMIT = 50 as const;
+export const AI_EDIT_MONTHLY_LIMIT = 250 as const;
 
 export interface AiQuotaStatus {
   month: string;
@@ -33,6 +33,8 @@ export interface AiEditStructureSummary {
     behavior: 'FIXED' | 'VARIABLE';
     editable: boolean;
   }>;
+  assumptions?: Record<string, number>;
+  rawPricesQ?: [number, number, number, number];
   periodCount: number;
 }
 
