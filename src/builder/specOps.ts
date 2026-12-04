@@ -9,6 +9,7 @@ import type {
   SpecCustomCostLine,
   SpecDepartment,
   SpecMetadata,
+  SpecProduct,
 } from './modelSpec';
 import { BETA_STANDARD_LINE_CODES } from './modelSpec';
 
@@ -81,6 +82,24 @@ export type SpecOperation =
       value: number;
     }
   | {
+      type: 'ADD_PRODUCT';
+      code?: string;
+      name: string;
+      annualVolume: number;
+      unit?: string;
+      netPrice: number;
+      active?: boolean;
+    }
+  | {
+      type: 'UPDATE_PRODUCT';
+      code: string;
+      patch: Partial<Pick<SpecProduct, 'name' | 'annualVolume' | 'netPrice' | 'unit' | 'active'>>;
+    }
+  | {
+      type: 'REMOVE_PRODUCT';
+      code: string;
+    }
+  | {
       type: 'UPDATE_METADATA';
       patch: Partial<Pick<SpecMetadata, 'companyName' | 'budgetTitle' | 'currency'>>;
     };
@@ -135,12 +154,50 @@ export function cloneSpec<T extends AnyModelSpec>(spec: T): T {
   return JSON.parse(JSON.stringify(spec)) as T;
 }
 
+const ASSUMPTION_LABELS_PL: Record<string, { label: string; kind: 'pct' | 'pln' | 'days' | 'num' }> = {
+  citRate: { label: 'Stawka CIT', kind: 'pct' },
+  ovLimit: { label: 'Limit kredytu w rachunku (overdraft)', kind: 'pln' },
+  minCash: { label: 'Minimalna gotówka', kind: 'pln' },
+  dsoB2b: { label: 'Termin płatności B2B (DSO)', kind: 'days' },
+  dsoOnline: { label: 'Termin płatności Online (DSO)', kind: 'days' },
+  dpoRaw: { label: 'Termin płatności surowca (DPO)', kind: 'days' },
+  avgWage: { label: 'Średnie wynagrodzenie brutto / etat', kind: 'pln' },
+  zusRate: { label: 'Narzut ZUS pracodawcy', kind: 'pct' },
+  rentMonthly: { label: 'Czynsz i najem miesięczny', kind: 'pln' },
+  salesFixedMonthly: { label: 'Koszty stałe sprzedaży / mies.', kind: 'pln' },
+  otherFixedMonthly: { label: 'Pozostałe koszty stałe / mies.', kind: 'pln' },
+  mktPerfRate: { label: 'Marketing performance (% przych.)', kind: 'pct' },
+  subcontractRate: { label: 'Podwykonawcy (% przych.)', kind: 'pct' },
+  procCost: { label: 'Koszt przetwórstwa / kg', kind: 'pln' },
+  onlineShare: { label: 'Udział sprzedaży Online', kind: 'pct' },
+  exportShare: { label: 'Udział eksportu', kind: 'pct' },
+  q4Share: { label: 'Udział Q4 w sprzedaży', kind: 'pct' },
+  capexAmount: { label: 'Nakłady inwestycyjne (CAPEX)', kind: 'pln' },
+  loanAmount: { label: 'Kwota kredytu inwestycyjnego', kind: 'pln' },
+  wibor3m: { label: 'WIBOR 3M', kind: 'pct' },
+  wibor1m: { label: 'WIBOR 1M', kind: 'pct' },
+};
+
+function formatAssumptionValue(key: string, value: number): string {
+  const meta = ASSUMPTION_LABELS_PL[key];
+  if (!meta) return String(value);
+  if (meta.kind === 'pct') return `${(value * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
+  if (meta.kind === 'days') return `${value} dni`;
+  if (meta.kind === 'pln') return `${value.toLocaleString('pl-PL')} PLN`;
+  return String(value);
+}
+
 export function describeSpecOperation(op: SpecOperation): string {
   switch (op.type) {
     case 'ADD_DEPARTMENT':
       return `Dodaj dział ${op.name} (${normalizeCode(op.code, 'DEPT')}), etaty: ${op.headcount ?? 0}, najem: ${op.rentWeight ?? 0}`;
-    case 'UPDATE_DEPARTMENT':
-      return `Zaktualizuj dział ${op.code}`;
+    case 'UPDATE_DEPARTMENT': {
+      const parts: string[] = [];
+      if (op.patch.name !== undefined) parts.push(`nazwa: ${op.patch.name}`);
+      if (op.patch.headcount !== undefined) parts.push(`etaty: ${op.patch.headcount}`);
+      if (op.patch.rentWeight !== undefined) parts.push(`najem: ${op.patch.rentWeight}`);
+      return `Zmień dział ${op.code}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`;
+    }
     case 'REMOVE_DEPARTMENT':
       return `Usuń dział ${op.code}${op.reallocateToCode ? ` (przenieś wagi na ${op.reallocateToCode})` : ''}`;
     case 'ADD_CATEGORY':
@@ -170,10 +227,33 @@ export function describeSpecOperation(op: SpecOperation): string {
       return `Usuń pozycję kosztów ${op.code}`;
     case 'SET_ALLOCATION_WEIGHTS':
       return `Zmień alokację dla ${op.lineCode} (${op.allocMode})`;
-    case 'SET_ASSUMPTION':
-      return `Ustaw założenie ${String(op.key)} = ${op.value}`;
-    case 'UPDATE_METADATA':
-      return `Zaktualizuj opis modelu`;
+    case 'SET_ASSUMPTION': {
+      const keyStr = String(op.key);
+      const label = ASSUMPTION_LABELS_PL[keyStr]?.label ?? keyStr;
+      return `Ustaw założenie: ${label} = ${formatAssumptionValue(keyStr, op.value)}`;
+    }
+    case 'ADD_PRODUCT':
+      return `Dodaj produkt "${op.name}" (${op.annualVolume.toLocaleString('pl-PL')} ${op.unit ?? 'kg'}/rok × ${op.netPrice.toLocaleString('pl-PL')} PLN)`;
+    case 'UPDATE_PRODUCT': {
+      const parts: string[] = [];
+      if (op.patch.name !== undefined) parts.push(`nazwa: ${op.patch.name}`);
+      if (op.patch.annualVolume !== undefined) {
+        parts.push(`wolumen: ${op.patch.annualVolume.toLocaleString('pl-PL')} ${op.patch.unit ?? 'kg'}/rok`);
+      }
+      if (op.patch.netPrice !== undefined) {
+        parts.push(`cena: ${op.patch.netPrice.toLocaleString('pl-PL')} PLN`);
+      }
+      return `Zmień produkt ${op.code}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`;
+    }
+    case 'REMOVE_PRODUCT':
+      return `Usuń produkt ${op.code}`;
+    case 'UPDATE_METADATA': {
+      const parts: string[] = [];
+      if (op.patch.companyName) parts.push(`spółka: "${op.patch.companyName}"`);
+      if (op.patch.budgetTitle) parts.push(`tytuł: "${op.patch.budgetTitle}"`);
+      if (op.patch.currency) parts.push(`waluta: ${op.patch.currency}`);
+      return `Zmień opis modelu${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`;
+    }
   }
 }
 
@@ -455,6 +535,100 @@ export function applySpecOperations(
           else {
             warnings.push(`Założenie "${String(op.key)}" dotyczy tylko modelu produkcyjnego BETA.`);
           }
+        }
+        appliedSummaries.push(describeSpecOperation(op));
+        break;
+      }
+
+      case 'ADD_PRODUCT': {
+        if (next.kind === 'BETA') {
+          const rawSlug = normalizeCode(
+            (op.code || op.name).replace(/^PROD_/i, '').replace(/^PRODUKT[\s_-]+/i, ''),
+            'NEW',
+          );
+          let code = `PROD_${rawSlug}`;
+          let idx = 2;
+          while (next.products.some((p) => p.code === code)) {
+            code = `PROD_${rawSlug}_${idx++}`;
+          }
+          next.products.push({
+            code,
+            name: op.name.trim() || code,
+            annualVolume: Math.max(0, Number(op.annualVolume) || 0),
+            unit: op.unit?.trim() || 'kg',
+            netPrice: Math.max(0, Number(op.netPrice) || 0),
+            active: op.active ?? true,
+          });
+        } else {
+          const annualRev = (Number(op.annualVolume) || 0) * (Number(op.netPrice) || 0);
+          const P = next.metadata.periodHeaders.length;
+          const code = `REV_${normalizeCode(op.code || op.name, 'PROD')}`;
+          next.revenueLines.push({
+            code,
+            name: op.name.trim() || code,
+            monthlyAmounts: Array.from({ length: P }, () => annualRev / Math.max(1, P)),
+          });
+        }
+        appliedSummaries.push(describeSpecOperation(op));
+        break;
+      }
+
+      case 'UPDATE_PRODUCT': {
+        if (next.kind === 'BETA') {
+          const prod = next.products.find(
+            (p) =>
+              p.code.toUpperCase() === op.code.toUpperCase() ||
+              p.name.toLowerCase() === op.code.toLowerCase(),
+          );
+          if (!prod) throw new Error(`Nie znaleziono produktu "${op.code}".`);
+          if (op.patch.name !== undefined && op.patch.name.trim()) {
+            prod.name = op.patch.name.trim();
+          }
+          if (op.patch.annualVolume !== undefined) {
+            prod.annualVolume = Math.max(0, Number(op.patch.annualVolume) || 0);
+          }
+          if (op.patch.netPrice !== undefined) {
+            prod.netPrice = Math.max(0, Number(op.patch.netPrice) || 0);
+          }
+          if (op.patch.unit !== undefined && op.patch.unit.trim()) {
+            prod.unit = op.patch.unit.trim();
+          }
+          if (op.patch.active !== undefined) {
+            prod.active = Boolean(op.patch.active);
+          }
+        } else {
+          const rl = next.revenueLines.find(
+            (r) => r.code.toUpperCase() === op.code.toUpperCase(),
+          );
+          if (!rl) throw new Error(`Nie znaleziono linii przychodów "${op.code}".`);
+          if (op.patch.name !== undefined && op.patch.name.trim()) {
+            rl.name = op.patch.name.trim();
+          }
+          if (op.patch.annualVolume !== undefined && op.patch.netPrice !== undefined) {
+            const annualRev = Math.max(0, Number(op.patch.annualVolume) * Number(op.patch.netPrice));
+            const P = rl.monthlyAmounts.length || 12;
+            rl.monthlyAmounts = Array.from({ length: P }, () => annualRev / P);
+          }
+        }
+        appliedSummaries.push(describeSpecOperation(op));
+        break;
+      }
+
+      case 'REMOVE_PRODUCT': {
+        if (next.kind === 'BETA') {
+          if (next.products.length <= 1) {
+            throw new Error('Model musi posiadać co najmniej jeden produkt.');
+          }
+          const idx = next.products.findIndex((p) => p.code === op.code);
+          if (idx < 0) throw new Error(`Nie znaleziono produktu "${op.code}".`);
+          next.products.splice(idx, 1);
+        } else {
+          if (next.revenueLines.length <= 1) {
+            throw new Error('Model musi posiadać co najmniej jedną linię przychodów.');
+          }
+          const idx = next.revenueLines.findIndex((r) => r.code === op.code);
+          if (idx < 0) throw new Error(`Nie znaleziono linii przychodów "${op.code}".`);
+          next.revenueLines.splice(idx, 1);
         }
         appliedSummaries.push(describeSpecOperation(op));
         break;

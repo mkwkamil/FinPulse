@@ -65,6 +65,9 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
                       questions: [],
                       addCategories: [],
                       addDepartments: [{ code: 'IT', name: 'IT', headcount: 2, rentWeight: 10 }],
+                      updateDepartments: [{ code: 'SPRZ', headcount: 6 }],
+                      addProducts: [],
+                      updateProducts: [{ code: 'PROD_X', netPrice: 130 }],
                       addCostLines: [
                         {
                           name: 'Licencje',
@@ -77,6 +80,7 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
                           hasOwnSlider: true,
                         },
                       ],
+                      setAssumptions: [{ key: 'citRate', value: 0.09 }],
                       otherOperations: [],
                     }),
                   },
@@ -99,12 +103,28 @@ describe('Cloudflare Pages Function /api/ai — Edytor AI i twardy limit 50/mies
     );
     expect(okRes.status).toBe(200);
     const body = (await okRes.json()) as {
-      result: { operations: Array<{ type: string; headcount?: number; amount?: number }> };
+      result: {
+        operations: Array<{
+          type: string;
+          headcount?: number;
+          amount?: number;
+          key?: string;
+          value?: number;
+          patch?: { headcount?: number; netPrice?: number };
+        }>;
+      };
       quota: { editsUsed: number; editsRemaining: number };
     };
-    expect(body.result.operations).toHaveLength(2);
+    expect(body.result.operations).toHaveLength(5);
     expect(body.result.operations[0].headcount).toBe(2);
-    expect(body.result.operations[1].amount).toBe(4500);
+    expect(body.result.operations[1].type).toBe('UPDATE_DEPARTMENT');
+    expect(body.result.operations[1].patch?.headcount).toBe(6);
+    expect(body.result.operations[2].type).toBe('UPDATE_PRODUCT');
+    expect(body.result.operations[2].patch?.netPrice).toBe(130);
+    expect(body.result.operations[3].amount).toBe(4500);
+    expect(body.result.operations[4].type).toBe('SET_ASSUMPTION');
+    expect(body.result.operations[4].key).toBe('citRate');
+    expect(body.result.operations[4].value).toBe(0.09);
     expect(body.quota.editsUsed).toBe(1);
     expect(body.quota.editsRemaining).toBe(49);
 

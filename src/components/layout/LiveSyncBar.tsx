@@ -31,6 +31,7 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
   const activeDomain = useFinPulseStore((s) => s.activeDomain);
   const sliderValues = useFinPulseStore((s) => s.sliderValues);
   const isSimulationActive = useFinPulseStore((s) => s.isSimulationActive);
+  const resetSimulation = useFinPulseStore((s) => s.resetSimulation);
   const setEditorModalOpen = useFinPulseStore((s) => s.setEditorModalOpen);
   const showToast = useFinPulseStore((s) => s.showToast);
 
@@ -85,8 +86,19 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
 
   const handleConfirmReset = async () => {
     setConfirmResetOpen(false);
+    if (syncMode === 'builtin') {
+      resetSimulation();
+      showToast({
+        variant: 'info',
+        title: 'Zresetowano symulację do budżetu bazowego',
+        details: 'Przywrócono domyślne wartości wszystkich suwaków.',
+      });
+      return;
+    }
     await sync.disconnectToBuiltin();
   };
+
+  const canReset = syncMode !== 'builtin' || isSimulationActive;
 
   return (
     <>
@@ -191,17 +203,24 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
             </button>
           ) : null}
 
-          {syncMode !== 'builtin' ? (
-            <button
-              type="button"
-              onClick={() => setConfirmResetOpen(true)}
-              title="Rozłącz plik i wróć do wbudowanego wzorca BETA"
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition hover:border-amber-400/50 hover:text-amber-200"
-            >
+          <button
+            type="button"
+            onClick={() => setConfirmResetOpen(true)}
+            disabled={isLoading || !canReset}
+            title={
+              syncMode !== 'builtin'
+                ? 'Rozłącz plik i wróć do wbudowanego wzorca BETA'
+                : 'Zresetuj wszystkie suwaki symulacji do budżetu bazowego'
+            }
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition hover:border-amber-400/50 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {syncMode !== 'builtin' ? (
               <Unplug className="h-3.5 w-3.5" />
-              Wzorzec
-            </button>
-          ) : null}
+            ) : (
+              <RotateCcw className="h-3.5 w-3.5" />
+            )}
+            Resetuj
+          </button>
 
           <button
             type="button"
@@ -242,11 +261,19 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
               </div>
               <div>
                 <h3 className="font-display text-base font-bold text-white">
-                  Przywrócić czysty wzorzec BETA?
+                  {syncMode !== 'builtin'
+                    ? 'Zresetować model do czystego wzorca BETA?'
+                    : 'Zresetować aktywną symulację?'}
                 </h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  Bieżący plik (<b className="text-white">{fileName}</b>) zostanie zamknięty, a niezapisane zmiany (w tym edycje z AI) przepadną. Jeśli chcesz je zachować, kliknij najpierw{' '}
-                  <b className="text-sky-200">Pobierz aktualny .xlsx</b>.
+                  {syncMode !== 'builtin' ? (
+                    <>
+                      Bieżący plik (<b className="text-white">{fileName}</b>) zostanie zamknięty, a niezapisane zmiany (w tym edycje z AI) przepadną. Jeśli chcesz je zachować, kliknij najpierw{' '}
+                      <b className="text-sky-200">Pobierz aktualny .xlsx</b>.
+                    </>
+                  ) : (
+                    'Wszystkie zmienione suwaki wrócą do wartości bazowych z budżetu.'
+                  )}
                 </p>
               </div>
             </div>

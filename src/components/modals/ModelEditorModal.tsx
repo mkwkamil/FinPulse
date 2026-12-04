@@ -8,6 +8,7 @@ import {
   Download,
   KeyRound,
   Layers,
+  Package,
   Plus,
   Send,
   Sparkles,
@@ -39,12 +40,90 @@ import {
 import { useFinPulseStore } from '@/store/useFinPulseStore';
 import type { AiQuotaStatus } from '@/types/ai';
 
-type EditorTab = 'ai' | 'depts' | 'costs' | 'meta';
+type EditorTab = 'ai' | 'depts' | 'products' | 'costs' | 'meta';
+type PromptCategory = 'all' | 'products' | 'depts' | 'costs' | 'finance' | 'meta';
 
-const AI_EXAMPLE_PROMPTS = [
-  'Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje oprogramowania 4 500 zł miesięcznie w 100% na IT',
-  'Dodaj pozycję kosztów Prowizje płatnicze 1,8% przychodów w kategorii MKS, dzieloną wg przychodu / na Sprzedaż',
-  'Dodaj kategorię ESG i wydatek Raportowanie ESG 24 000 zł rocznie na Administrację',
+interface AiPromptTemplate {
+  category: Exclude<PromptCategory, 'all'>;
+  title: string;
+  prompt: string;
+}
+
+const PROMPT_CATEGORIES: Array<{ id: PromptCategory; label: string }> = [
+  { id: 'all', label: 'Wszystkie' },
+  { id: 'products', label: 'Produkty' },
+  { id: 'depts', label: 'Działy' },
+  { id: 'costs', label: 'Koszty' },
+  { id: 'finance', label: 'Finanse i CIT' },
+  { id: 'meta', label: 'Firma' },
+];
+
+const AI_PROMPT_TEMPLATES: AiPromptTemplate[] = [
+  {
+    category: 'products',
+    title: '+ Nowy Produkt D',
+    prompt: 'Dodaj Produkt D o wolumenie 20 000 kg rocznie w cenie 80 zł/kg',
+  },
+  {
+    category: 'products',
+    title: 'Zmiana ceny i wolumenu X / Y',
+    prompt: 'Podnieś cenę Produktu X do 130 zł/kg i zwiększ wolumen Produktu Y do 45 000 kg rocznie',
+  },
+  {
+    category: 'products',
+    title: 'Zamiana Produktu Z na Premium',
+    prompt: 'Usuń Produkt Z i dodaj Produkt Premium o wolumenie 12 000 kg rocznie w cenie 145 zł/kg',
+  },
+  {
+    category: 'depts',
+    title: '+ Dział IT + Licencje SaaS',
+    prompt: 'Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje oprogramowania 4 500 zł miesięcznie w 100% na IT',
+  },
+  {
+    category: 'depts',
+    title: '+ Dział E-commerce + Ads',
+    prompt: 'Dodaj dział E-commerce (3 osoby, 15 pkt najmu) oraz koszt Kampanie Ads 12 000 zł miesięcznie w kategorii MKS w 100% na E-commerce',
+  },
+  {
+    category: 'depts',
+    title: 'Rozbudowa zespołu Sprzedaży',
+    prompt: 'Zwiększ obsadę działu Sprzedaż do 6 etatów oraz Marketingu do 4 etatów',
+  },
+  {
+    category: 'costs',
+    title: 'Prowizje płatnicze (% przych.)',
+    prompt: 'Dodaj pozycję kosztów Prowizje płatnicze 1,8% przychodów w kategorii MKS, 100% na Sprzedaż',
+  },
+  {
+    category: 'costs',
+    title: 'Nowa kategoria ESG + wydatek',
+    prompt: 'Dodaj kategorię ESG i wydatek Raportowanie ESG 24 000 zł rocznie na Administrację',
+  },
+  {
+    category: 'costs',
+    title: 'Ubezpieczenie (wg najmu) + Audyt',
+    prompt: 'Dodaj koszt Ubezpieczenie majątku 36 000 zł rocznie dzielony wg najmu oraz Audyt finansowy 18 000 zł rocznie w 100% na Administrację',
+  },
+  {
+    category: 'finance',
+    title: 'CIT 9% + minimalna gotówka',
+    prompt: 'Zmień stawkę podatku CIT na 9% (mały podatnik) i zwiększ minimalną gotówkę do 300 000 zł',
+  },
+  {
+    category: 'finance',
+    title: 'Limit overdraftu 4 mln zł',
+    prompt: 'Zwiększ limit kredytu w rachunku bieżącym (overdraft) do 4 000 000 zł',
+  },
+  {
+    category: 'finance',
+    title: 'Optymalizacja DSO / DPO',
+    prompt: 'Skróć termin płatności od klientów B2B (DSO) do 30 dni i wydłuż termin płatności dla dostawców surowca (DPO) do 45 dni',
+  },
+  {
+    category: 'meta',
+    title: 'Zmiana nazwy spółki i tytułu',
+    prompt: 'Zmień nazwę spółki na "Kraków Foods Sp. z o.o." oraz tytuł budżetu na "Plan Finansowy 2027 — Wariant Rozwojowy"',
+  },
 ];
 
 export function ModelEditorModal() {
@@ -55,7 +134,8 @@ export function ModelEditorModal() {
   const ingestWorkbookBuffer = useFinPulseStore((s) => s.ingestWorkbookBuffer);
   const showToast = useFinPulseStore((s) => s.showToast);
 
-  const [tab, setTab] = useState<EditorTab>('depts');
+  const [tab, setTab] = useState<EditorTab>('ai');
+  const [promptCat, setPromptCat] = useState<PromptCategory>('all');
   const [baseSpec, setBaseSpec] = useState<AnyModelSpec | null>(null);
   const [pendingOps, setPendingOps] = useState<SpecOperation[]>([]);
   const [extractError, setExtractError] = useState<string | null>(null);
@@ -78,6 +158,13 @@ export function ModelEditorModal() {
   const [deptHc, setDeptHc] = useState('2');
   const [deptRent, setDeptRent] = useState('0');
   const [deptColor, setDeptColor] = useState('#0ea5e9');
+
+  // Formularz dodania produktu
+  const [prodName, setProdName] = useState('');
+  const [prodCode, setProdCode] = useState('');
+  const [prodVol, setProdVol] = useState('20000');
+  const [prodUnit, setProdUnit] = useState('kg');
+  const [prodPrice, setProdPrice] = useState('80');
 
   // Formularz dodania kosztu
   const [costName, setCostName] = useState('');
@@ -199,6 +286,29 @@ export function ModelEditorModal() {
     });
     setDeptName('');
     setDeptCode('');
+  };
+
+  const handleAddProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prodName.trim()) return;
+    const annualVolume = Math.max(
+      0,
+      Number(prodVol.replace(/\s+/g, '').replace(',', '.')) || 0,
+    );
+    const netPrice = Math.max(
+      0,
+      Number(prodPrice.replace(/\s+/g, '').replace(',', '.')) || 0,
+    );
+    enqueueOp({
+      type: 'ADD_PRODUCT',
+      code: prodCode.trim() ? normalizeCode(prodCode.trim(), 'PROD') : undefined,
+      name: prodName.trim(),
+      annualVolume,
+      unit: prodUnit.trim() || 'kg',
+      netPrice,
+    });
+    setProdName('');
+    setProdCode('');
   };
 
   const handleAddCostSubmit = (e: React.FormEvent) => {
@@ -333,10 +443,10 @@ export function ModelEditorModal() {
             </div>
             <div>
               <h2 className="font-display text-lg font-bold text-white">
-                Edytor struktury modelu &amp; Asystent AI
+                Asystent AI &amp; Edytor modelu
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
-                Dodawaj działy i pozycje kosztów formularzem (0 zł, offline) albo poleceniem po polsku · Tryb:{' '}
+                Opisz zmianę po polsku — AI przeliczy strukturę i wbuduje formuły w Excela (edycja ręczna dostępna obok) · Tryb:{' '}
                 <span className="text-sky-300">{effectiveSpec?.kind ?? '—'}</span>
               </p>
             </div>
@@ -353,13 +463,32 @@ export function ModelEditorModal() {
 
         {/* Navigation tabs */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-6 py-2.5">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('ai')}
+              className={cn(
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
+                tab === 'ai'
+                  ? 'border border-violet-400/70 bg-gradient-to-r from-violet-500/30 to-sky-500/25 text-white shadow-sm'
+                  : 'border border-violet-400/25 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20 hover:text-white',
+              )}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Asystent AI (PL)
+            </button>
+
+            <span className="mx-1 hidden h-4 w-px bg-white/15 sm:inline-block" />
+            <span className="hidden text-[10px] font-medium uppercase tracking-wider text-[var(--ink-muted)] md:inline">
+              Ręcznie:
+            </span>
+
             {(
               [
-                { id: 'depts', label: 'Działy i klucze', icon: Building2 },
-                { id: 'costs', label: 'Koszty i alokacja', icon: Coins },
-                { id: 'ai', label: 'Asystent AI (PL)', icon: Sparkles },
-                { id: 'meta', label: 'Kategorie i opis', icon: Layers },
+                { id: 'depts', label: 'Działy', icon: Building2 },
+                { id: 'products', label: 'Produkty', icon: Package },
+                { id: 'costs', label: 'Koszty', icon: Coins },
+                { id: 'meta', label: 'Opis i kat.', icon: Layers },
               ] as const
             ).map((t) => {
               const Icon = t.icon;
@@ -370,10 +499,10 @@ export function ModelEditorModal() {
                   type="button"
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition',
                     active
                       ? 'border border-sky-400/60 bg-sky-500/20 text-white'
-                      : 'border border-transparent text-[var(--ink-secondary)] hover:bg-white/5 hover:text-white',
+                      : 'border border-transparent text-[var(--ink-muted)] hover:bg-white/5 hover:text-white',
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -385,7 +514,7 @@ export function ModelEditorModal() {
 
           {quota ? (
             <span className="rounded-full border border-violet-400/35 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
-              Limit AI edycji: {quota.editsRemaining}/{quota.editsLimit} ({quota.month})
+              Limit AI: {quota.editsRemaining}/{quota.editsLimit} ({quota.month})
             </span>
           ) : null}
         </div>
@@ -529,6 +658,193 @@ export function ModelEditorModal() {
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Dodaj do kolejki zmian
+                </button>
+              </form>
+            </div>
+          ) : null}
+
+          {effectiveSpec && tab === 'products' ? (
+            <div className="grid gap-5 lg:grid-cols-5">
+              <div className="space-y-2.5 lg:col-span-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Obecne produkty / linie przychodów (
+                  {effectiveSpec.kind === 'BETA'
+                    ? effectiveSpec.products.length
+                    : effectiveSpec.revenueLines.length}
+                  )
+                </h3>
+                <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-white/[0.02]">
+                  {effectiveSpec.kind === 'BETA'
+                    ? effectiveSpec.products.map((p) => {
+                        const annualRev = p.annualVolume * p.netPrice;
+                        return (
+                          <div
+                            key={p.code}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-white">{p.name}</span>
+                              <span className="ml-2 font-mono text-[11px] text-[var(--ink-muted)]">
+                                {p.code}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
+                              <span>
+                                <b className="text-white">
+                                  {p.annualVolume.toLocaleString('pl-PL')}
+                                </b>{' '}
+                                {p.unit}/rok
+                              </span>
+                              <span>
+                                ×{' '}
+                                <b className="text-white">
+                                  {p.netPrice.toLocaleString('pl-PL')}
+                                </b>{' '}
+                                {effectiveSpec.metadata.currency}/{p.unit}
+                              </span>
+                              <span className="text-emerald-300">
+                                = {annualRev.toLocaleString('pl-PL')}{' '}
+                                {effectiveSpec.metadata.currency}
+                              </span>
+                              {effectiveSpec.products.length > 1 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    enqueueOp({ type: 'REMOVE_PRODUCT', code: p.code })
+                                  }
+                                  title={`Usuń produkt ${p.name}`}
+                                  className="cursor-pointer rounded p-1 text-rose-300/80 transition hover:bg-rose-500/15 hover:text-rose-200"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })
+                    : effectiveSpec.revenueLines.map((rl) => {
+                        const annualRev = rl.monthlyAmounts.reduce((a, b) => a + b, 0);
+                        return (
+                          <div
+                            key={rl.code}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-white">{rl.name}</span>
+                              <span className="ml-2 font-mono text-[11px] text-[var(--ink-muted)]">
+                                {rl.code}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
+                              <span className="text-emerald-300">
+                                {annualRev.toLocaleString('pl-PL')}{' '}
+                                {effectiveSpec.metadata.currency}/rok
+                              </span>
+                              {effectiveSpec.revenueLines.length > 1 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    enqueueOp({ type: 'REMOVE_PRODUCT', code: rl.code })
+                                  }
+                                  title={`Usuń linię ${rl.name}`}
+                                  className="cursor-pointer rounded p-1 text-rose-300/80 transition hover:bg-rose-500/15 hover:text-rose-200"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Dodanie produktu automatycznie rozbudowuje Założenia, Model Operacyjny (wolumen,
+                  przychód, zakupy surowca S, przetwórstwo, logistykę), RZiS, Bilans oraz Cash Flow.
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleAddProductSubmit}
+                className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 lg:col-span-2"
+              >
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                  + Dodaj nowy produkt
+                </h3>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[var(--ink-secondary)]">
+                    Nazwa produktu
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={prodName}
+                    onChange={(e) => setProdName(e.target.value)}
+                    placeholder="np. Produkt D"
+                    className="w-full rounded-lg border border-white/15 bg-[#070b18] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--ink-secondary)]">
+                      Kod (opcjonalnie)
+                    </label>
+                    <input
+                      type="text"
+                      value={prodCode}
+                      onChange={(e) => setProdCode(e.target.value)}
+                      placeholder="np. PROD_D"
+                      className="w-full rounded-lg border border-white/15 bg-[#070b18] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--ink-secondary)]">
+                      Jednostka
+                    </label>
+                    <input
+                      type="text"
+                      value={prodUnit}
+                      onChange={(e) => setProdUnit(e.target.value)}
+                      placeholder="kg / szt."
+                      className="w-full rounded-lg border border-white/15 bg-[#070b18] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--ink-secondary)]">
+                      Wolumen roczny
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      required
+                      value={prodVol}
+                      onChange={(e) => setProdVol(e.target.value)}
+                      className="w-full rounded-lg border border-white/15 bg-[#070b18] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--ink-secondary)]">
+                      Cena netto ({effectiveSpec.metadata.currency}/{prodUnit || 'j.'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      required
+                      value={prodPrice}
+                      onChange={(e) => setProdPrice(e.target.value)}
+                      className="w-full rounded-lg border border-white/15 bg-[#070b18] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Dodaj produkt do kolejki
                 </button>
               </form>
             </div>
@@ -773,50 +1089,67 @@ export function ModelEditorModal() {
 
           {effectiveSpec && tab === 'ai' ? (
             <div className="space-y-4">
-              <div className="rounded-xl border border-violet-400/35 bg-violet-500/10 p-4 text-xs text-violet-100">
+              {/* Kontekst aktualnego modelu */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-400/30 bg-violet-500/10 px-4 py-3 text-xs text-violet-100">
                 <div className="flex items-start gap-2.5">
                   <Bot className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
                   <div>
                     <p className="font-semibold">
-                      Opisz zmianę po polsku — AI wypełni operacje do zatwierdzenia
+                      Napisz po polsku, co zmienić w modelu — lub wybierz gotowy prompt poniżej
                     </p>
-                    <p className="mt-1 opacity-85">
-                      Wysyłamy wyłącznie strukturę kodów działów/kategorii (bez kwot wrażliwych z Twojego budżetu). Zawsze zatwierdzasz wygenerowane zmiany przed przebudową Excela.
+                    <p className="mt-0.5 text-[11px] opacity-85">
+                      AI potrafi dodawać i zmieniać produkty, działy, etaty, koszty, kategorie, CIT, limity kredytu, DSO/DPO oraz dane spółki. Zawsze zatwierdzasz podgląd przed przebudową Excela.
                     </p>
                   </div>
                 </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-medium text-violet-200/90">
+                  <span className="rounded-md border border-white/10 bg-[#070b18]/50 px-2 py-0.5">
+                    Działy: {effectiveSpec.departments.length}
+                  </span>
+                  <span className="rounded-md border border-white/10 bg-[#070b18]/50 px-2 py-0.5">
+                    Produkty:{' '}
+                    {effectiveSpec.kind === 'BETA'
+                      ? effectiveSpec.products.length
+                      : effectiveSpec.revenueLines.length}
+                  </span>
+                  <span className="rounded-md border border-white/10 bg-[#070b18]/50 px-2 py-0.5">
+                    Kategorie: {effectiveSpec.categories.length}
+                  </span>
+                  <span className="rounded-md border border-white/10 bg-[#070b18]/50 px-2 py-0.5">
+                    {effectiveSpec.metadata.currency}
+                  </span>
+                </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {AI_EXAMPLE_PROMPTS.map((ex, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setAiPrompt(ex)}
-                    className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-[var(--ink-secondary)] transition hover:border-violet-400/50 hover:text-white"
-                  >
-                    „{ex.slice(0, 62)}…”
-                  </button>
-                ))}
-              </div>
-
+              {/* Pole polecenia */}
               <div className="space-y-2">
                 <textarea
                   rows={3}
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="Np. Dodaj dział IT (2 etaty) oraz wydatek Licencje SaaS 4 500 zł miesięcznie przypisany w 100% do IT..."
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && aiPrompt.trim() && !aiBusy) {
+                      e.preventDefault();
+                      void handleAskAi();
+                    }
+                  }}
+                  placeholder="Np. Dodaj Produkt D (20 000 kg po 80 zł/kg), dział IT (2 etaty) i zmień CIT na 9%..."
                   className="w-full rounded-xl border border-white/15 bg-[#070b18] p-3 text-xs text-white outline-none focus:border-violet-400"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setByokOpen((v) => !v)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ink-muted)] hover:text-white"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {byokKey ? 'Aktywny własny klucz API (BYOK)' : 'Opcjonalnie: użyj własnego klucza Gemini API'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setByokOpen((v) => !v)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ink-muted)] hover:text-white"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {byokKey ? 'Aktywny własny klucz API (BYOK)' : 'Własny klucz Gemini API (opcjonalnie)'}
+                    </button>
+                    <span className="hidden text-[10px] text-[var(--ink-muted)] sm:inline">
+                      Skrót: ⌘/Ctrl + Enter
+                    </span>
+                  </div>
                   <button
                     type="button"
                     disabled={aiBusy || !aiPrompt.trim()}
@@ -869,6 +1202,51 @@ export function ModelEditorModal() {
                   </ul>
                 </div>
               ) : null}
+
+              {/* Biblioteka gotowych promptów */}
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.02] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Gotowe prompty (kliknij, aby wstawić i dopasować)
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {PROMPT_CATEGORIES.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setPromptCat(c.id)}
+                        className={cn(
+                          'cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition',
+                          promptCat === c.id
+                            ? 'border border-violet-400/60 bg-violet-500/25 text-white'
+                            : 'border border-white/10 bg-white/5 text-[var(--ink-secondary)] hover:text-white',
+                        )}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {AI_PROMPT_TEMPLATES.filter(
+                    (t) => promptCat === 'all' || t.category === promptCat,
+                  ).map((tpl, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setAiPrompt(tpl.prompt)}
+                      className="group cursor-pointer rounded-lg border border-white/10 bg-[#070b18]/60 p-2.5 text-left transition hover:border-violet-400/50 hover:bg-violet-500/10"
+                    >
+                      <div className="text-[11px] font-semibold text-violet-200 group-hover:text-white">
+                        {tpl.title}
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]">
+                        „{tpl.prompt}”
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : null}
 

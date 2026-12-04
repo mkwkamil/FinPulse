@@ -97,4 +97,88 @@ describe('Stage A — Parametryczny Builder BETA, operacje struktury i własne p
       session.destroy();
     }
   });
+
+  it('dodaje Produkt D (20 000 kg x 80 PLN = +1 600 000 PLN przychodu) i zachowuje pełną spójność 3 sprawozdań oraz round-trip', async () => {
+    const { nextSpec } = applySpecOperations(DEFAULT_BETA_SPEC, [
+      {
+        type: 'ADD_PRODUCT',
+        name: 'Produkt D',
+        annualVolume: 20_000,
+        unit: 'kg',
+        netPrice: 80,
+      },
+    ]);
+
+    const { bytes } = await buildWorkbookBytesFromSpec(nextSpec);
+    const session = await createFinancialEngineSession(bytes, 'beta_with_prod_d.xlsx');
+
+    try {
+      expect(session.baseAudit.contract.valid).toBe(true);
+      expect(session.baseAudit.parity.mismatchCount).toBe(0);
+      expect(session.baseAudit.integrity.maxBalanceDiff).toBeLessThan(0.01);
+      expect(session.baseAudit.integrity.maxCfVsBsDiff).toBeLessThan(0.01);
+      expect(session.baseAudit.integrity.maxAllocVsPlDiff).toBeLessThan(0.01);
+
+      const d = session.baseDomain!;
+      expect(d.products).toHaveLength(4);
+      expect(d.products.some((p) => p.code === 'PROD_D')).toBe(true);
+
+      // Przychody rosną z 9 000 000 PLN do 10 600 000 PLN (+1 600 000 PLN)
+      expect(d.pl.byCode.PL_REV_TOTAL.yearValue).toBeCloseTo(10_600_000, 2);
+
+      // Round-trip ekstrakcji zachowuje 4 produkty wraz z Produktem D
+      const reExtracted = extractSpecFromSession(session);
+      expect(reExtracted.kind).toBe('BETA');
+      if (reExtracted.kind === 'BETA') {
+        expect(reExtracted.products).toHaveLength(4);
+        const prodD = reExtracted.products.find((p) => p.code === 'PROD_D');
+        expect(prodD).toBeDefined();
+        expect(prodD?.annualVolume).toBeCloseTo(20_000, 2);
+        expect(prodD?.netPrice).toBeCloseTo(80, 2);
+      }
+    } finally {
+      session.destroy();
+    }
+  });
+
+  it('aktualizuje cenę Produktu X (UPDATE_PRODUCT) oraz zmienia CIT na 9% i limit overdraftu na 4 mln (SET_ASSUMPTION)', async () => {
+    const { nextSpec } = applySpecOperations(DEFAULT_BETA_SPEC, [
+      {
+        type: 'UPDATE_PRODUCT',
+        code: 'PROD_X',
+        patch: { netPrice: 130 },
+      },
+      {
+        type: 'SET_ASSUMPTION',
+        key: 'citRate',
+        value: 0.09,
+      },
+      {
+        type: 'SET_ASSUMPTION',
+        key: 'ovLimit',
+        value: 4_000_000,
+      },
+    ]);
+
+    const { bytes } = await buildWorkbookBytesFromSpec(nextSpec);
+    const session = await createFinancialEngineSession(bytes, 'beta_updated_prod_x.xlsx');
+    try {
+      expect(session.baseAudit.contract.valid).toBe(true);
+      expect(session.baseAudit.parity.mismatchCount).toBe(0);
+      expect(session.baseAudit.integrity.maxBalanceDiff).toBeLessThan(0.01);
+
+      const d = session.baseDomain!;
+      const prodX = d.products.find((p) => p.code === 'PROD_X');
+      expect(prodX?.netPrice).toBeCloseTo(130, 2);
+
+      const reExtracted = extractSpecFromSession(session);
+      expect(reExtracted.kind).toBe('BETA');
+      if (reExtracted.kind === 'BETA') {
+        expect(reExtracted.assumptions.citRate).toBeCloseTo(0.09, 4);
+        expect(reExtracted.assumptions.ovLimit).toBeCloseTo(4_000_000, 2);
+      }
+    } finally {
+      session.destroy();
+    }
+  });
 });

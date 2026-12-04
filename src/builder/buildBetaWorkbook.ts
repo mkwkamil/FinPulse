@@ -1780,7 +1780,7 @@ function build04PL(wb: ExcelJS.Workbook, reg: RowRegistry, spec: BetaModelSpec):
       rowType: 'DETAIL',
       aggMode: 'SUM',
       wfRole: 'NONE',
-      label: `Przychody – ${prod.name.toLowerCase()}`,
+      label: `Przychody – ${prod.name.replace(/^Produkt\s+/i, 'produkt ')}`,
       fmt: NUM_FMT.pln,
       role: 'link',
       monthFormula: (_m, col) => opLink(opCode, col),

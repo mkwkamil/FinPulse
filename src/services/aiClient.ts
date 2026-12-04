@@ -67,6 +67,23 @@ export function summarizeSpecForAi(spec: AnyModelSpec): AiEditStructureSummary {
           editable: true,
         }));
 
+  const products =
+    spec.kind === 'BETA'
+      ? spec.products.map((p) => ({
+          code: p.code,
+          name: p.name,
+          annualVolume: p.annualVolume,
+          netPrice: p.netPrice,
+          unit: p.unit,
+        }))
+      : spec.revenueLines.map((rl) => ({
+          code: rl.code,
+          name: rl.name,
+          annualVolume: rl.monthlyAmounts.reduce((a, b) => a + b, 0),
+          netPrice: 1,
+          unit: spec.metadata.currency,
+        }));
+
   return {
     modelKind: spec.kind,
     companyName: spec.metadata.companyName,
@@ -77,6 +94,7 @@ export function summarizeSpecForAi(spec: AnyModelSpec): AiEditStructureSummary {
       headcount: d.headcount,
       rentWeight: d.rentWeight,
     })),
+    products,
     categories: spec.categories.map((c) => ({
       code: c.code,
       name: c.name,

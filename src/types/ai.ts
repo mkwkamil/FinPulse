@@ -18,6 +18,13 @@ export interface AiEditStructureSummary {
   companyName: string;
   currency: string;
   departments: Array<{ code: string; name: string; headcount: number; rentWeight: number }>;
+  products: Array<{
+    code: string;
+    name: string;
+    annualVolume: number;
+    netPrice: number;
+    unit: string;
+  }>;
   categories: Array<{ code: string; name: string; shortName: string }>;
   costLines: Array<{
     code: string;

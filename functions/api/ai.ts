@@ -17,6 +17,30 @@ import {
 const MAX_BODY_BYTES = 120_000;
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
+const ALLOWED_ASSUMPTION_KEYS = [
+  'citRate',
+  'ovLimit',
+  'minCash',
+  'dsoB2b',
+  'dsoOnline',
+  'dpoRaw',
+  'avgWage',
+  'zusRate',
+  'rentMonthly',
+  'salesFixedMonthly',
+  'otherFixedMonthly',
+  'mktPerfRate',
+  'subcontractRate',
+  'procCost',
+  'onlineShare',
+  'exportShare',
+  'q4Share',
+  'capexAmount',
+  'loanAmount',
+  'wibor3m',
+  'wibor1m',
+] as const;
+
 const EDIT_RESPONSE_SCHEMA = {
   type: 'OBJECT',
   required: [
@@ -24,7 +48,11 @@ const EDIT_RESPONSE_SCHEMA = {
     'questions',
     'addCategories',
     'addDepartments',
+    'updateDepartments',
+    'addProducts',
+    'updateProducts',
     'addCostLines',
+    'setAssumptions',
     'otherOperations',
   ],
   properties: {
@@ -54,6 +82,50 @@ const EDIT_RESPONSE_SCHEMA = {
           headcount: { type: 'NUMBER', description: 'Liczba osób / etatów z polecenia użytkownika (np. 2)' },
           rentWeight: { type: 'NUMBER', description: 'Waga najmu w punktach z polecenia użytkownika (np. 10 lub 0)' },
           colorHex: { type: 'STRING', description: 'Opcjonalny kolor #RRGGBB' },
+        },
+      },
+    },
+    updateDepartments: {
+      type: 'ARRAY',
+      description: 'Modyfikacje istniejących działów (etaty, najem, nazwa) — pusta tablica jeśli brak.',
+      items: {
+        type: 'OBJECT',
+        required: ['code'],
+        properties: {
+          code: { type: 'STRING', description: 'Istniejący kod działu, np. SPRZ, MKT, PROD, ADM, LOG, FIN' },
+          name: { type: 'STRING', description: 'Nowa nazwa (tylko jeśli zmieniana)' },
+          headcount: { type: 'NUMBER', description: 'Nowa liczba etatów (tylko jeśli zmieniana)' },
+          rentWeight: { type: 'NUMBER', description: 'Nowa waga najmu (tylko jeśli zmieniana)' },
+        },
+      },
+    },
+    addProducts: {
+      type: 'ARRAY',
+      description: 'Nowe produkty do dodania do sprzedaży (pusta tablica jeśli brak).',
+      items: {
+        type: 'OBJECT',
+        required: ['name', 'annualVolume', 'netPrice', 'unit'],
+        properties: {
+          code: { type: 'STRING', description: 'Opcjonalny kod produktu, np. PROD_D' },
+          name: { type: 'STRING', description: 'Nazwa produktu, np. Produkt D' },
+          annualVolume: { type: 'NUMBER', description: 'Roczny wolumen sprzedaży (np. 20000)' },
+          netPrice: { type: 'NUMBER', description: 'Cena sprzedaży netto za jednostkę (np. 80)' },
+          unit: { type: 'STRING', description: 'Jednostka miary, domyślnie kg' },
+        },
+      },
+    },
+    updateProducts: {
+      type: 'ARRAY',
+      description: 'Modyfikacje istniejących produktów (cena netto, roczny wolumen, nazwa) — pusta tablica jeśli brak.',
+      items: {
+        type: 'OBJECT',
+        required: ['code'],
+        properties: {
+          code: { type: 'STRING', description: 'Istniejący kod produktu ze struktury, np. PROD_X, PROD_Y, PROD_Z' },
+          name: { type: 'STRING', description: 'Nowa nazwa produktu (tylko jeśli zmieniana)' },
+          annualVolume: { type: 'NUMBER', description: 'Nowy roczny wolumen sprzedaży (tylko jeśli zmieniany)' },
+          netPrice: { type: 'NUMBER', description: 'Nowa cena netto (tylko jeśli zmieniana)' },
+          unit: { type: 'STRING', description: 'Nowa jednostka (tylko jeśli zmieniana)' },
         },
       },
     },
@@ -88,9 +160,27 @@ const EDIT_RESPONSE_SCHEMA = {
         },
       },
     },
+    setAssumptions: {
+      type: 'ARRAY',
+      description: 'Zmiany globalnych założeń finansowych i operacyjnych (CIT, overdraft, minimalna gotówka, DSO/DPO, płace, czynsz, CAPEX) — pusta tablica jeśli brak.',
+      items: {
+        type: 'OBJECT',
+        required: ['key', 'value'],
+        properties: {
+          key: {
+            type: 'STRING',
+            enum: [...ALLOWED_ASSUMPTION_KEYS],
+          },
+          value: {
+            type: 'NUMBER',
+            description: 'Wartość liczbowa (dla stawek % zawsze jako ułamek, np. 9% = 0.09; dla kwot w PLN np. 4000000; dla dni np. 45).',
+          },
+        },
+      },
+    },
     otherOperations: {
       type: 'ARRAY',
-      description: 'Pozostałe operacje edycji/usuwania/alokacji/założeń (pusta tablica jeśli brak).',
+      description: 'Pozostałe operacje (usuwanie działu/produktu/kosztu, zmiana alokacji, zmiana nazwy spółki/tytułu/waluty) — pusta tablica jeśli brak.',
       items: {
         type: 'OBJECT',
         required: ['type'],
@@ -98,12 +188,11 @@ const EDIT_RESPONSE_SCHEMA = {
           type: {
             type: 'STRING',
             enum: [
-              'UPDATE_DEPARTMENT',
               'REMOVE_DEPARTMENT',
+              'REMOVE_PRODUCT',
               'UPDATE_COST_LINE',
               'REMOVE_COST_LINE',
               'SET_ALLOCATION_WEIGHTS',
-              'SET_ASSUMPTION',
               'UPDATE_METADATA',
             ],
           },
@@ -166,6 +255,9 @@ function convertRawOpToSpecOp(raw: RawGeminiEditOp): SpecOperation | null {
         code: raw.code,
         reallocateToCode: raw.reallocateToCode,
       };
+    case 'REMOVE_PRODUCT':
+      if (!raw.code) return null;
+      return { type: 'REMOVE_PRODUCT', code: raw.code };
     case 'UPDATE_COST_LINE':
       if (!raw.code && !raw.lineCode) return null;
       return {
@@ -219,13 +311,17 @@ function buildEditSystemPrompt(): string {
     'Jesteś ekspertem FP&A wspierającym kontrolera finansowego w aplikacji FinPulse.',
     'Na podstawie polecenia użytkownika po polsku oraz struktury bieżącego modelu finansowego zwróć wyłącznie JSON zgodny ze schematem.',
     'Zasady KRYTYCZNE:',
-    '1. Nowe kategorie wpisuj do tablicy addCategories, nowe działy do addDepartments, nowe pozycje kosztów do addCostLines, a pozostałe zmiany (edycje/usuwanie/alokacje) do otherOperations.',
-    '2. Używaj istniejących kodów działów i kategorii (np. PROD, LOG, MKT, SPRZ, ADM, FIN; kategorie MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN).',
-    '3. ZAWSZE wpisuj dokładne liczby z polecenia do pól: headcount (liczba osób/etatów), rentWeight (waga najmu), amount (kwota kosztu).',
-    '4. Dla % przychodów (np. "1,8% przychodów"): calcMode="PCT_OF_REVENUE", amount=0.018. Dla kwoty rocznej (np. "24 000 zł rocznie"): calcMode="ANNUAL_SPREAD", amount=24000. Dla miesięcznej ("4 500 zł miesięcznie"): calcMode="MONTHLY_FIXED", amount=4500.',
-    '5. Jeśli polecenie jest niejasne i brakuje kwoty, zostaw tablice operacji puste i zadaj krótkie pytania w questions.',
+    '1. Używaj właściwych tablic: addCategories (nowe kategorie), addDepartments (nowe działy), updateDepartments (zmiana etatów/najmu istniejącego działu), addProducts (nowe produkty), updateProducts (zmiana ceny/wolumenu istniejącego produktu), addCostLines (nowe koszty), setAssumptions (zmiana założeń finansowych), otherOperations (usuwanie, zmiana alokacji, zmiana nazwy spółki/tytułu/waluty).',
+    '2. Używaj wyłącznie kodów ze struktury modelu: działy (np. PROD, LOG, MKT, SPRZ, ADM, FIN), produkty (np. PROD_X, PROD_Y, PROD_Z), kategorie (MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN lub nowo dodana kategoria).',
+    '3. ZAWSZE wpisuj dokładne liczby z polecenia do pól numerycznych (headcount, rentWeight, annualVolume, netPrice, amount, value). Nigdy nie zostawiaj 0 jeśli użytkownik podał liczbę.',
+    '4. Jednostki i ułamki:',
+    '   - Dla kosztu % przychodów (np. "1,8% przychodów"): calcMode="PCT_OF_REVENUE", amount=0.018.',
+    '   - Dla kosztu rocznego ("24 000 zł rocznie"): calcMode="ANNUAL_SPREAD", amount=24000.',
+    '   - Dla kosztu miesięcznego ("4 500 zł miesięcznie"): calcMode="MONTHLY_FIXED", amount=4500.',
+    '   - Słownik kluczy setAssumptions: citRate (stawka CIT jako ułamek, np. 9% = 0.09, 19% = 0.19), ovLimit (limit overdraftu w PLN, np. 4000000), minCash (minimalna gotówka w PLN, np. 300000), dsoB2b (termin należności B2B w dniach), dsoOnline (termin należności online w dniach), dpoRaw (termin płatności dostawcom surowca w dniach), avgWage (średnia pensja brutto / etat miesięcznie w PLN), zusRate (narzut ZUS jako ułamek, np. 0.205), rentMonthly (czynsz miesięczny w PLN), salesFixedMonthly (stałe koszty sprzedaży / mies.), otherFixedMonthly (pozostałe koszty stałe / mies.), mktPerfRate (marketing performance jako ułamek przychodów), subcontractRate (podwykonawcy jako ułamek przychodów), procCost (koszt przetwórstwa PLN/kg), onlineShare (udział sprzedaży online jako ułamek), exportShare (udział eksportu jako ułamek), q4Share (udział Q4 jako ułamek), capexAmount (CAPEX w PLN), loanAmount (kredyt inwestycyjny w PLN), wibor3m/wibor1m (jako ułamek).',
+    '5. Jeśli polecenie jest niejasne lub brakuje kluczowej liczby, zostaw tablice operacji puste i zadaj krótkie pytania po polsku w questions.',
     'Przykład dla "Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje 4 500 zł miesięcznie w 100% na IT":',
-    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"addCategories":[],"addDepartments":[{"code":"IT","name":"IT","headcount":2,"rentWeight":10}],"addCostLines":[{"name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}],"otherOperations":[]}',
+    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"addCategories":[],"addDepartments":[{"code":"IT","name":"IT","headcount":2,"rentWeight":10}],"updateDepartments":[],"addProducts":[],"updateProducts":[],"addCostLines":[{"name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}],"setAssumptions":[],"otherOperations":[]}',
   ].join('\n');
 }
 
@@ -393,6 +489,74 @@ export async function handleAiRequest(
       }
     }
 
+    const rawUpdDepts = Array.isArray(rawObj.updateDepartments)
+      ? (rawObj.updateDepartments as Array<{
+          code?: string;
+          name?: string;
+          headcount?: number;
+          rentWeight?: number;
+        }>)
+      : [];
+    for (const ud of rawUpdDepts) {
+      if (ud.code) {
+        operations.push({
+          type: 'UPDATE_DEPARTMENT',
+          code: ud.code,
+          patch: {
+            ...(ud.name !== undefined ? { name: ud.name } : {}),
+            ...(ud.headcount !== undefined ? { headcount: Number(ud.headcount) } : {}),
+            ...(ud.rentWeight !== undefined ? { rentWeight: Number(ud.rentWeight) } : {}),
+          },
+        });
+      }
+    }
+
+    const rawProds = Array.isArray(rawObj.addProducts)
+      ? (rawObj.addProducts as Array<{
+          code?: string;
+          name?: string;
+          annualVolume?: number;
+          netPrice?: number;
+          unit?: string;
+        }>)
+      : [];
+    for (const p of rawProds) {
+      if (p.name) {
+        operations.push({
+          type: 'ADD_PRODUCT',
+          code: p.code,
+          name: p.name,
+          annualVolume: Number(p.annualVolume ?? 0) || 0,
+          netPrice: Number(p.netPrice ?? 0) || 0,
+          unit: p.unit?.trim() || 'kg',
+        });
+      }
+    }
+
+    const rawUpdProds = Array.isArray(rawObj.updateProducts)
+      ? (rawObj.updateProducts as Array<{
+          code?: string;
+          name?: string;
+          annualVolume?: number;
+          netPrice?: number;
+          unit?: string;
+        }>)
+      : [];
+    for (const up of rawUpdProds) {
+      if (up.code) {
+        operations.push({
+          type: 'UPDATE_PRODUCT',
+          code: up.code,
+          patch: {
+            ...(up.name !== undefined ? { name: up.name } : {}),
+            ...(up.annualVolume !== undefined ? { annualVolume: Number(up.annualVolume) } : {}),
+            ...(up.netPrice !== undefined ? { netPrice: Number(up.netPrice) } : {}),
+            ...(up.unit !== undefined ? { unit: up.unit } : {}),
+          },
+        });
+      }
+    }
+
     const rawCosts = Array.isArray(rawObj.addCostLines)
       ? (rawObj.addCostLines as Array<{
           name?: string;
@@ -417,6 +581,19 @@ export async function handleAiRequest(
           allocMode: cl.allocMode ?? 'DIRECT',
           targetDeptCode: cl.targetDeptCode?.trim() || undefined,
           hasOwnSlider: cl.hasOwnSlider ?? true,
+        });
+      }
+    }
+
+    const rawAssumptions = Array.isArray(rawObj.setAssumptions)
+      ? (rawObj.setAssumptions as Array<{ key?: string; value?: number }>)
+      : [];
+    for (const a of rawAssumptions) {
+      if (a.key && a.value !== undefined && Number.isFinite(Number(a.value))) {
+        operations.push({
+          type: 'SET_ASSUMPTION',
+          key: a.key as never,
+          value: Number(a.value),
         });
       }
     }
