@@ -5,7 +5,6 @@ import {
   Building2,
   Check,
   Coins,
-  Download,
   KeyRound,
   Layers,
   Package,
@@ -28,7 +27,6 @@ import {
   normalizeCode,
   type SpecOperation,
 } from '@/builder';
-import { downloadXlsxBuffer } from '@/engine/excelExporter';
 import { cn } from '@/lib/utils';
 import {
   AiClientError,
@@ -396,7 +394,7 @@ export function ModelEditorModal() {
     }
   };
 
-  const handleRebuild = async (downloadFile: boolean) => {
+  const handleRebuild = async () => {
     if (!effectiveSpec || pendingOps.length === 0) return;
     setIsBuilding(true);
     setBuildError(null);
@@ -411,13 +409,10 @@ export function ModelEditorModal() {
       if (!valid) {
         throw new Error('Przebudowany skoroszyt nie przeszedł walidacji Kontraktu v1.0.');
       }
-      if (downloadFile) {
-        downloadXlsxBuffer(bytes, outName);
-      }
       showToast({
         variant: 'success',
         title: `Model przebudowany (${pendingOps.length} zmian)`,
-        details: `Przeliczono ${formulaCount} formuł. ${downloadFile ? `Pobrano ${outName}.` : 'Możesz pobrać gotowy plik .xlsx w zakładce Porównywarka lub Edytorze.'}`,
+        details: `Przeliczono ${formulaCount} formuł. Gotowy plik możesz pobrać przyciskiem „Pobierz aktualny .xlsx” na górnym pasku.`,
       });
       setOpen(false);
     } catch (err) {
@@ -1396,20 +1391,11 @@ export function ModelEditorModal() {
             <button
               type="button"
               disabled={isBuilding || pendingOps.length === 0 || Boolean(preview?.error)}
-              onClick={() => void handleRebuild(false)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/25 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-500/35 disabled:opacity-45"
+              onClick={() => void handleRebuild()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-sky-500 px-4 py-2 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-45"
             >
               <Check className="h-3.5 w-3.5" />
               {isBuilding ? 'Przebudowuję…' : 'Przebuduj i załaduj'}
-            </button>
-            <button
-              type="button"
-              disabled={isBuilding || pendingOps.length === 0 || Boolean(preview?.error)}
-              onClick={() => void handleRebuild(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-sky-500 px-4 py-2 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-45"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Przebuduj i pobierz .xlsx
             </button>
           </div>
         </div>
