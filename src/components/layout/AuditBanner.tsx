@@ -7,7 +7,6 @@ import {
   Info,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useFinPulseStore } from '@/store/useFinPulseStore';
@@ -35,13 +34,6 @@ export function AuditBanner({ onDownloadTemplate }: AuditBannerProps) {
   const activeAudit = useFinPulseStore((s) => s.activeAudit);
   const modalOpen = useFinPulseStore((s) => s.auditModalOpen);
   const setModalOpen = useFinPulseStore((s) => s.setAuditModalOpen);
-  const pendingImportFile = useFinPulseStore((s) => s.pendingImportFile);
-  const setSmartImportModalOpen = useFinPulseStore((s) => s.setSmartImportModalOpen);
-
-  const openSmartImport = () => {
-    setModalOpen(false);
-    setSmartImportModalOpen(true);
-  };
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -89,17 +81,7 @@ export function AuditBanner({ onDownloadTemplate }: AuditBannerProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!contract.valid && pendingImportFile ? (
-              <button
-                type="button"
-                onClick={openSmartImport}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-400/70 bg-gradient-to-r from-sky-500/35 to-violet-500/35 px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-115"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-violet-200" />
-                Dopasuj przez Smart Import (AI)
-              </button>
-            ) : null}
+          <div className="flex items-center gap-2">
             {!contract.valid ? (
               <button
                 type="button"
@@ -162,17 +144,7 @@ export function AuditBanner({ onDownloadTemplate }: AuditBannerProps) {
                       : 'Niezgodność ze standardem Kontraktu Danych v1.0'}
                   </p>
                   <p className="mt-1">{contract.diagnosticMessage}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {pendingImportFile ? (
-                      <button
-                        type="button"
-                        onClick={openSmartImport}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-400/70 bg-gradient-to-r from-sky-500/40 to-violet-500/40 px-3 py-1.5 font-semibold text-white hover:brightness-115"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        Dopasuj ten plik przez Smart Import (AI)
-                      </button>
-                    ) : null}
+                  <div className="mt-3">
                     <button
                       type="button"
                       onClick={onDownloadTemplate}

@@ -22,10 +22,6 @@ function isExcelFileName(name: string): boolean {
   return /\.xls[xm]$/i.test(name.trim());
 }
 
-function isCsvFileName(name: string): boolean {
-  return /\.csv$/i.test(name.trim());
-}
-
 export interface UseExcelLiveSyncResult {
   isDragging: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -207,19 +203,11 @@ export function useExcelLiveSync(): UseExcelLiveSyncResult {
 
   const attachHandle = useCallback(
     async (handle: FinPulseFileSystemFileHandle) => {
-      if (isCsvFileName(handle.name)) {
-        const store = useFinPulseStore.getState();
-        const file = await handle.getFile();
-        const buf = await file.arrayBuffer();
-        store.setPendingImportFile({ buffer: buf, fileName: file.name });
-        store.setSmartImportModalOpen(true);
-        return;
-      }
       if (!isExcelFileName(handle.name)) {
         useFinPulseStore.getState().showToast({
           variant: 'error',
           title: 'Nieobsługiwany format pliku',
-          details: 'Wybierz skoroszyt Excel (.xlsx, .xlsm) lub plik CSV.',
+          details: 'Wybierz skoroszyt Excel (.xlsx lub .xlsm).',
         });
         return;
       }
@@ -236,17 +224,11 @@ export function useExcelLiveSync(): UseExcelLiveSyncResult {
   const loadManualFile = useCallback(
     async (file: File) => {
       const store = useFinPulseStore.getState();
-      if (isCsvFileName(file.name)) {
-        const buf = await file.arrayBuffer();
-        store.setPendingImportFile({ buffer: buf, fileName: file.name });
-        store.setSmartImportModalOpen(true);
-        return;
-      }
       if (!isExcelFileName(file.name)) {
         store.showToast({
           variant: 'error',
           title: 'Nieobsługiwany format pliku',
-          details: 'Wybierz skoroszyt Excel (.xlsx, .xlsm) lub plik CSV.',
+          details: 'Wybierz skoroszyt Excel (.xlsx lub .xlsm).',
         });
         return;
       }

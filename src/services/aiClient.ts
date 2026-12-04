@@ -6,8 +6,6 @@ import type {
   AiEditResponse,
   AiEditStructureSummary,
   AiQuotaStatus,
-  AiWorkbookProfile,
-  ImportMapping,
 } from '@/types/ai';
 
 const BYOK_STORAGE_KEY = 'finpulse:byok_gemini_key';
@@ -124,7 +122,11 @@ export async function fetchAiQuota(): Promise<AiQuotaStatus | null> {
   }
 }
 
-async function postAi<T>(payload: unknown, byokKey?: string): Promise<AiApiSuccess<T>> {
+export async function requestAiEdit(
+  prompt: string,
+  spec: AnyModelSpec,
+  byokKey?: string,
+): Promise<AiApiSuccess<AiEditResponse>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -138,14 +140,18 @@ async function postAi<T>(payload: unknown, byokKey?: string): Promise<AiApiSucce
     method: 'POST',
     credentials: 'same-origin',
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      mode: 'edit',
+      prompt,
+      structure: summarizeSpecForAi(spec),
+    }),
   });
 
   const contentType = res.headers.get('Content-Type') ?? '';
   if (!contentType.includes('application/json')) {
     if (res.status === 404) {
       throw new AiClientError(
-        'Endpoint /api/ai jest niedostępny w bieżącym środowisku (uruchom przez Cloudflare Pages lub wrangler pages dev, albo użyj trybu lokalnego bez AI).',
+        'Endpoint /api/ai jest niedostępny w bieżącym środowisku (uruchom przez Cloudflare Pages lub użyj zakładek formularzowych bez AI).',
         404,
         'NOT_CONFIGURED',
       );
@@ -157,7 +163,7 @@ async function postAi<T>(payload: unknown, byokKey?: string): Promise<AiApiSucce
     );
   }
 
-  const data = (await res.json()) as AiApiSuccess<T> | AiApiErrorBody;
+  const data = (await res.json()) as AiApiSuccess<AiEditResponse> | AiApiErrorBody;
   if (!res.ok) {
     const errBody = data as AiApiErrorBody;
     throw new AiClientError(
@@ -168,33 +174,5 @@ async function postAi<T>(payload: unknown, byokKey?: string): Promise<AiApiSucce
     );
   }
 
-  return data as AiApiSuccess<T>;
-}
-
-export async function requestAiEdit(
-  prompt: string,
-  spec: AnyModelSpec,
-  byokKey?: string,
-): Promise<AiApiSuccess<AiEditResponse>> {
-  return postAi<AiEditResponse>(
-    {
-      mode: 'edit',
-      prompt,
-      structure: summarizeSpecForAi(spec),
-    },
-    byokKey,
-  );
-}
-
-export async function requestAiImportMapping(
-  profile: AiWorkbookProfile,
-  byokKey?: string,
-): Promise<AiApiSuccess<ImportMapping>> {
-  return postAi<ImportMapping>(
-    {
-      mode: 'import',
-      profile,
-    },
-    byokKey,
-  );
+  return data as AiApiSuccess<AiEditResponse>;
 }

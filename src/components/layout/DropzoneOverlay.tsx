@@ -14,10 +14,10 @@ export function DropzoneOverlay({ visible }: DropzoneOverlayProps) {
           <FileSpreadsheet className="h-7 w-7" />
         </div>
         <h2 className="font-display text-xl font-bold text-white">
-          Upuść plik Excel lub CSV (.xlsx / .csv)
+          Upuść skoroszyt Excel (.xlsx)
         </h2>
         <p className="text-sm text-[var(--ink-secondary)]">
-          Szablony Kontraktu v1.0 przeliczą się w 100% lokalnie; inne formaty dopasujesz w kreatorze Smart Import.
+          Plik zostanie przeliczony lokalnie w przeglądarce bez wysyłania danych na serwer.
         </p>
       </div>
     </div>

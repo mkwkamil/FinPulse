@@ -1,4 +1,4 @@
-import { AI_LIMITS, type AiMode, type AiQuotaStatus } from '../../src/types/ai';
+import { AI_EDIT_MONTHLY_LIMIT, type AiQuotaStatus } from '../../src/types/ai';
 
 export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
@@ -21,17 +21,16 @@ export function currentMonthKey(now = new Date()): string {
   return `${y}-${m}`;
 }
 
-export function quotaKvKey(mode: AiMode, month: string): string {
-  return `quota:${mode}:${month}`;
+export function quotaKvKey(month: string): string {
+  return `quota:edit:${month}`;
 }
 
-export async function readQuotaCount(
+export async function readEditQuotaCount(
   kv: KVNamespaceLike | undefined,
-  mode: AiMode,
   month: string,
 ): Promise<number> {
   if (!kv) return 0;
-  const raw = await kv.get(quotaKvKey(mode, month));
+  const raw = await kv.get(quotaKvKey(month));
   const parsed = raw ? Number.parseInt(raw, 10) : 0;
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
@@ -42,19 +41,13 @@ export async function buildQuotaStatus(
   now = new Date(),
 ): Promise<AiQuotaStatus> {
   const month = currentMonthKey(now);
-  const [importsUsed, editsUsed] = await Promise.all([
-    readQuotaCount(env.AI_QUOTA, 'import', month),
-    readQuotaCount(env.AI_QUOTA, 'edit', month),
-  ]);
+  const editsUsed = await readEditQuotaCount(env.AI_QUOTA, month);
 
   return {
     month,
-    importsUsed,
-    importsLimit: AI_LIMITS.import,
-    importsRemaining: Math.max(0, AI_LIMITS.import - importsUsed),
     editsUsed,
-    editsLimit: AI_LIMITS.edit,
-    editsRemaining: Math.max(0, AI_LIMITS.edit - editsUsed),
+    editsLimit: AI_EDIT_MONTHLY_LIMIT,
+    editsRemaining: Math.max(0, AI_EDIT_MONTHLY_LIMIT - editsUsed),
     serverConfigured: Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim().length > 0),
     kvConfigured: Boolean(env.AI_QUOTA),
     authenticatedUser,

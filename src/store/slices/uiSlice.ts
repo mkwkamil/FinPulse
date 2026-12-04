@@ -13,8 +13,6 @@ export const createUiSlice: StateCreator<FinPulseStoreState, [], [], UiSlice> = 
   presentationMode: false,
   auditModalOpen: false,
   editorModalOpen: false,
-  smartImportModalOpen: false,
-  pendingImportFile: null,
   toast: null,
 
   setActiveView: (activeView) => set({ activeView }),
@@ -25,8 +23,6 @@ export const createUiSlice: StateCreator<FinPulseStoreState, [], [], UiSlice> = 
     set((s) => ({ presentationMode: !s.presentationMode })),
   setAuditModalOpen: (auditModalOpen) => set({ auditModalOpen }),
   setEditorModalOpen: (editorModalOpen) => set({ editorModalOpen }),
-  setSmartImportModalOpen: (smartImportModalOpen) => set({ smartImportModalOpen }),
-  setPendingImportFile: (pendingImportFile) => set({ pendingImportFile }),
   showToast: (msg) =>
     set({
       toast: {

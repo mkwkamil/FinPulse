@@ -292,9 +292,10 @@ export function ModelEditorModal() {
     setBuildError(null);
     try {
       const { bytes, formulaCount } = await buildWorkbookBytesFromSpec(effectiveSpec);
-      const outName = fileName
-        ? fileName.replace(/\.xlsx$/i, '_edytowany.xlsx')
-        : 'FinPulse_Model_Edytowany.xlsx';
+      const baseName = (fileName || 'FinPulse_Model.xlsx')
+        .replace(/(_edytowany)+(?=\.xlsx$)/i, '')
+        .replace(/\.xlsx$/i, '');
+      const outName = `${baseName}_edytowany.xlsx`;
 
       const { valid } = await ingestWorkbookBuffer(bytes, outName, 'manual');
       if (!valid) {

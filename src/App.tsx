@@ -35,12 +35,6 @@ const ModelEditorModal = lazy(() =>
   })),
 );
 
-const SmartImportModal = lazy(() =>
-  import('@/components/modals/SmartImportModal').then((m) => ({
-    default: m.SmartImportModal,
-  })),
-);
-
 function ViewChunkFallback() {
   return (
     <div className="glass-card p-10 text-center text-sm text-[var(--ink-secondary)]">
@@ -70,7 +64,6 @@ export function App() {
   const setSelectedPeriod = useFinPulseStore((s) => s.setSelectedPeriod);
   const togglePresentationMode = useFinPulseStore((s) => s.togglePresentationMode);
   const editorModalOpen = useFinPulseStore((s) => s.editorModalOpen);
-  const smartImportModalOpen = useFinPulseStore((s) => s.smartImportModalOpen);
 
   const setAuditModalOpen = useFinPulseStore((s) => s.setAuditModalOpen);
   const periodHeaders = activeDomain?.metadata.periodHeaders ?? [];
@@ -239,11 +232,6 @@ export function App() {
       {editorModalOpen ? (
         <Suspense fallback={null}>
           <ModelEditorModal />
-        </Suspense>
-      ) : null}
-      {smartImportModalOpen ? (
-        <Suspense fallback={null}>
-          <SmartImportModal />
         </Suspense>
       ) : null}
       <DropzoneOverlay visible={sync.isDragging} />

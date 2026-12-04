@@ -61,11 +61,6 @@ export interface ScenariosSlice {
   toggleScenarioSelection: (id: string) => void;
 }
 
-export interface PendingImportFile {
-  buffer: ArrayBuffer;
-  fileName: string;
-}
-
 export interface UiSlice {
   activeView: ActiveView;
   financialsTab: FinancialsSubTab;
@@ -74,8 +69,6 @@ export interface UiSlice {
   presentationMode: boolean;
   auditModalOpen: boolean;
   editorModalOpen: boolean;
-  smartImportModalOpen: boolean;
-  pendingImportFile: PendingImportFile | null;
   toast: ToastMessage | null;
 
   setActiveView: (view: ActiveView) => void;
@@ -85,8 +78,6 @@ export interface UiSlice {
   togglePresentationMode: () => void;
   setAuditModalOpen: (open: boolean) => void;
   setEditorModalOpen: (open: boolean) => void;
-  setSmartImportModalOpen: (open: boolean) => void;
-  setPendingImportFile: (file: PendingImportFile | null) => void;
   showToast: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: () => void;
 }
