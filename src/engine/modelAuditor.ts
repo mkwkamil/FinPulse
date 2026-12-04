@@ -221,6 +221,7 @@ export function auditWorkbook(
   }
 
   const gate3Details: string[] = [];
+  let hasSimplifiedNote = false;
   if (maxBalanceDiff > DEFAULT_PLN_TOLERANCE) {
     gate3Details.push(`Bilans niezbilansowany: max |Aktywa - Pasywa| = ${maxBalanceDiff.toFixed(2)} PLN.`);
   }
@@ -233,11 +234,20 @@ export function auditWorkbook(
   if (maxMatrixRowDeviation > 1e-4) {
     gate3Details.push(`Wiersze macierzy alokacji nie sumują się do 100% (odchylenie ${(maxMatrixRowDeviation * 100).toFixed(2)} pp).`);
   }
+  const simplifiedCheck = domain?.excelAuditChecks.find(
+    (c) => c.checkCode === 'CHK_SIMPLIFIED_BS_CF' && c.status !== 'OK',
+  );
+  if (simplifiedCheck && gate3Details.length === 0) {
+    hasSimplifiedNote = true;
+    gate3Details.push(simplifiedCheck.checkName);
+  }
   const gate3Status: AuditSeverity = !contract.valid
     ? 'INFO'
-    : gate3Details.length > 0
+    : gate3Details.length > 0 && !hasSimplifiedNote
       ? 'CRITICAL'
-      : 'OK';
+      : hasSimplifiedNote
+        ? 'WARNING'
+        : 'OK';
 
   // Bramka 4: Niezmienność Momentu Zero
   let zeroPointLocked = true;
@@ -360,7 +370,9 @@ export function auditWorkbook(
       summary:
         gate3Status === 'OK'
           ? `Aktywa = Pasywa (Δ=${maxBalanceDiff.toFixed(4)}), CF = Bilans (Δ=${maxCfVsBsDiff.toFixed(4)}), Alokacja = RZiS`
-          : 'Naruszenie spójności sprawozdań lub macierzy alokacji',
+          : hasSimplifiedNote
+            ? `Sprawozdania bilansowe w trybie uproszczonym (Aktywa = Pasywa, Δ=${maxBalanceDiff.toFixed(4)})`
+            : 'Naruszenie spójności sprawozdań lub macierzy alokacji',
       details: gate3Details,
     },
     {

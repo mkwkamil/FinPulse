@@ -29,6 +29,18 @@ const ScenariosDashboardView = lazy(() =>
   })),
 );
 
+const ModelEditorModal = lazy(() =>
+  import('@/components/modals/ModelEditorModal').then((m) => ({
+    default: m.ModelEditorModal,
+  })),
+);
+
+const SmartImportModal = lazy(() =>
+  import('@/components/modals/SmartImportModal').then((m) => ({
+    default: m.SmartImportModal,
+  })),
+);
+
 function ViewChunkFallback() {
   return (
     <div className="glass-card p-10 text-center text-sm text-[var(--ink-secondary)]">
@@ -57,8 +69,10 @@ export function App() {
   const setActiveView = useFinPulseStore((s) => s.setActiveView);
   const setSelectedPeriod = useFinPulseStore((s) => s.setSelectedPeriod);
   const togglePresentationMode = useFinPulseStore((s) => s.togglePresentationMode);
-  const setAuditModalOpen = useFinPulseStore((s) => s.setAuditModalOpen);
+  const editorModalOpen = useFinPulseStore((s) => s.editorModalOpen);
+  const smartImportModalOpen = useFinPulseStore((s) => s.smartImportModalOpen);
 
+  const setAuditModalOpen = useFinPulseStore((s) => s.setAuditModalOpen);
   const periodHeaders = activeDomain?.metadata.periodHeaders ?? [];
   const multiYear = periodHeaders.length > 12;
   const periodTitle =
@@ -222,6 +236,16 @@ export function App() {
       ) : null}
 
       <SimulationDrawer />
+      {editorModalOpen ? (
+        <Suspense fallback={null}>
+          <ModelEditorModal />
+        </Suspense>
+      ) : null}
+      {smartImportModalOpen ? (
+        <Suspense fallback={null}>
+          <SmartImportModal />
+        </Suspense>
+      ) : null}
       <DropzoneOverlay visible={sync.isDragging} />
       <ToastNotification />
     </div>

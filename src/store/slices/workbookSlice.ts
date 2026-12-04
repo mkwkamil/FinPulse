@@ -47,8 +47,10 @@ export const createWorkbookSlice: StateCreator<
     try {
       const newSession = await createFinancialEngineSession(buffer, fileName);
 
-      // Jeśli plik nie spełnia Kontraktu v1.0, nie niszczymy sesji błędnie przed pobraniem audytu
+      // Jeśli plik nie spełnia Kontraktu v1.0, zachowaj go pod Smart Import AI i nie niszcz widoku bez diagnostyki
       if (!newSession.baseAudit.contract.valid || !newSession.baseDomain) {
+        const u8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+        const clonedBuf = u8.slice().buffer;
         prevState.session?.destroy();
         set({
           session: newSession,
@@ -67,6 +69,7 @@ export const createWorkbookSlice: StateCreator<
           isSimulationActive: false,
           scenarios: [],
           selectedScenarioIds: [],
+          pendingImportFile: { buffer: clonedBuf, fileName },
           auditModalOpen: true,
         });
         return { valid: false, changes: [] };
@@ -216,6 +219,7 @@ export const createWorkbookSlice: StateCreator<
         selectedScenarioIds: nextSelectedIds,
         selectedPeriod: nextSelectedPeriod,
         selectedDeptCode: validDept,
+        pendingImportFile: null,
       });
 
       return { valid: true, changes };

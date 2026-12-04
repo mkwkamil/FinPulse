@@ -1,4 +1,13 @@
-import { Download, FolderOpen, RefreshCw, RotateCcw, Unplug } from 'lucide-react';
+import {
+  Download,
+  FileUp,
+  FolderOpen,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Unplug,
+  Wrench,
+} from 'lucide-react';
 import type { UseExcelLiveSyncResult } from '@/hooks/useExcelLiveSync';
 import { useFinPulseStore } from '@/store/useFinPulseStore';
 import { cn } from '@/lib/utils';
@@ -13,6 +22,9 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
   const resumeFileName = useFinPulseStore((s) => s.resumeFileName);
   const lastLoadedAt = useFinPulseStore((s) => s.lastLoadedAt);
   const isLoading = useFinPulseStore((s) => s.isLoading);
+  const activeDomain = useFinPulseStore((s) => s.activeDomain);
+  const setEditorModalOpen = useFinPulseStore((s) => s.setEditorModalOpen);
+  const setSmartImportModalOpen = useFinPulseStore((s) => s.setSmartImportModalOpen);
 
   const timeLabel = lastLoadedAt
     ? new Date(lastLoadedAt).toLocaleTimeString('pl-PL')
@@ -101,6 +113,31 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
           {syncMode === 'live' ? 'Zmień plik' : 'Połącz z plikiem Excel'}
         </button>
 
+        {activeDomain ? (
+          <button
+            type="button"
+            onClick={() => setEditorModalOpen(true)}
+            disabled={isLoading}
+            title="Dodaj dział, pozycję kosztową lub edytuj model (formularz albo AI)"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            Edytuj model / AI
+          </button>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setSmartImportModalOpen(true)}
+          disabled={isLoading}
+          title="Zaimportuj własny plik Excel/CSV w dowolnym układzie i dopasuj do szablonu"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-400/55 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-50"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+          <FileUp className="hidden h-3 w-3 sm:inline" />
+          Smart Import
+        </button>
+
         {syncMode !== 'builtin' ? (
           <button
             type="button"
@@ -127,7 +164,7 @@ export function LiveSyncBar({ sync }: LiveSyncBarProps) {
       <input
         ref={sync.fileInputRef}
         type="file"
-        accept=".xlsx,.xlsm"
+        accept=".xlsx,.xlsm,.csv"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
