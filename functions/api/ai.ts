@@ -18,7 +18,7 @@ import {
 } from './ai-quota';
 
 const MAX_BODY_BYTES = 260_000;
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-pro';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const EDIT_RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -47,21 +47,22 @@ const EDIT_RESPONSE_SCHEMA = {
               'UPDATE_METADATA',
             ],
           },
-          code: { type: 'STRING' },
-          name: { type: 'STRING' },
-          colorHex: { type: 'STRING' },
-          headcount: { type: 'NUMBER' },
-          rentWeight: { type: 'NUMBER' },
-          catCode: { type: 'STRING' },
-          behavior: { type: 'STRING', enum: ['FIXED', 'VARIABLE'] },
+          code: { type: 'STRING', description: 'Krótki kod wielkimi literami, np. IT dla działu lub TECH dla kategorii' },
+          name: { type: 'STRING', description: 'Pełna nazwa po polsku, np. "IT i systemy" lub "Licencje oprogramowania"' },
+          colorHex: { type: 'STRING', description: 'Kolor HEX #RRGGBB dla działu' },
+          headcount: { type: 'NUMBER', description: 'Liczba osób / etatów dla ADD_DEPARTMENT lub UPDATE_DEPARTMENT (np. 2). ZAWSZE wypełnij gdy użytkownik podaje liczbę osób/etatów!' },
+          rentWeight: { type: 'NUMBER', description: 'Waga najmu / powierzchni w punktach dla ADD_DEPARTMENT lub UPDATE_DEPARTMENT (np. 10).' },
+          catCode: { type: 'STRING', description: 'Kod kategorii kosztu (np. ADM, PER, MKS, MAT, PRZ, LOG, AMO, FIN) dla ADD_COST_LINE.' },
+          behavior: { type: 'STRING', enum: ['FIXED', 'VARIABLE'], description: 'FIXED = koszt stały, VARIABLE = koszt zmienny.' },
           calcMode: {
             type: 'STRING',
             enum: ['MONTHLY_FIXED', 'ANNUAL_SPREAD', 'PCT_OF_REVENUE', 'MONTHLY_SERIES'],
+            description: 'MONTHLY_FIXED = kwota miesięczna, ANNUAL_SPREAD = kwota roczna dzielona na 12, PCT_OF_REVENUE = ułamek przychodów (np. 0.018 dla 1.8%).',
           },
-          amount: { type: 'NUMBER' },
-          allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'] },
-          targetDeptCode: { type: 'STRING' },
-          hasOwnSlider: { type: 'BOOLEAN' },
+          amount: { type: 'NUMBER', description: 'Kwota kosztu dla ADD_COST_LINE lub UPDATE_COST_LINE (np. 4500 dla 4500 zł/mies., 24000 dla 24000 zł/rok, 0.018 dla 1.8% przychodów). ZAWSZE wypełnij!' },
+          allocMode: { type: 'STRING', enum: ['DIRECT', 'HEADCOUNT', 'RENT'], description: 'DIRECT = na dział/wagi, HEADCOUNT = wg obsady, RENT = wg najmu.' },
+          targetDeptCode: { type: 'STRING', description: 'Kod działu dla alokacji 100% (np. IT, ADM, SPRZ) przy allocMode=DIRECT.' },
+          hasOwnSlider: { type: 'BOOLEAN', description: 'Czy utworzyć osobny suwak symulacji What-If (domyślnie true).' },
           lineCode: { type: 'STRING' },
           reallocateToCode: { type: 'STRING' },
           weightsEntries: {
@@ -295,12 +296,15 @@ function buildEditSystemPrompt(): string {
   return [
     'Jesteś ekspertem FP&A wspierającym kontrolera finansowego w aplikacji FinPulse.',
     'Na podstawie polecenia użytkownika po polsku oraz struktury bieżącego modelu finansowego zwróć wyłącznie JSON zgodny ze schematem.',
-    'Zasady:',
+    'Zasady KRYTYCZNE:',
     '1. Używaj istniejących kodów działów i kategorii ze struktury modelu (np. PROD, LOG, MKT, SPRZ, ADM, FIN; kategorie MAT, PRZ, LOG, MKS, PER, ADM, AMO, FIN).',
     '2. Jeśli użytkownik prosi o dodanie nowego działu I jednocześnie pozycji kosztowej przypisanej do tego działu, zwróć obie operacje w odpowiedniej kolejności (najpierw ADD_DEPARTMENT, potem ADD_COST_LINE z targetDeptCode).',
-    '3. Jeśli polecenie dotyczy wskaźnika procentowego (np. "2% przychodów"), użyj calcMode="PCT_OF_REVENUE" oraz amount jako ułamek dziesiętny (0.02).',
-    '4. Jeśli kwota jest roczna, użyj calcMode="ANNUAL_SPREAD"; jeśli miesięczna — "MONTHLY_FIXED".',
-    '5. Gdy brakuje kluczowych informacji i musiałbyś zgadywać kwotę lub typ kosztu, zostaw operations puste i zadaj krótkie pytania w questions.',
+    '3. ZAWSZE przepisuj wszystkie liczby z polecenia do właściwych pól numerycznych JSON: liczba osób/etatów -> headcount, waga najmu -> rentWeight, kwota kosztu -> amount! NIGDY nie zostawiaj amount=0 ani headcount=0 jeśli użytkownik podał liczbę!',
+    '4. Jeśli polecenie dotyczy wskaźnika procentowego (np. "1,8% przychodów"), użyj calcMode="PCT_OF_REVENUE" oraz amount jako ułamek dziesiętny (0.018).',
+    '5. Jeśli kwota jest roczna, użyj calcMode="ANNUAL_SPREAD" i pełną kwotę roczną w amount (np. 24000); jeśli miesięczna — calcMode="MONTHLY_FIXED" i kwotę miesięczną w amount (np. 4500).',
+    '6. Gdy brakuje kluczowych informacji i musiałbyś zgadywać kwotę lub typ kosztu, zostaw operations puste i zadaj krótkie pytania w questions.',
+    'Przykład poprawnego wyjścia dla "Dodaj dział IT (2 osoby, 10 pkt najmu) i koszt Licencje 4 500 zł miesięcznie w 100% na IT":',
+    '{"explanation":"Dodano dział IT (2 etaty, najem 10) oraz koszt Licencje (4500 PLN/mies. na IT).","questions":[],"operations":[{"type":"ADD_DEPARTMENT","code":"IT","name":"IT","headcount":2,"rentWeight":10},{"type":"ADD_COST_LINE","name":"Licencje","catCode":"ADM","behavior":"FIXED","calcMode":"MONTHLY_FIXED","amount":4500,"allocMode":"DIRECT","targetDeptCode":"IT","hasOwnSlider":true}]}',
   ].join('\n');
 }
 
