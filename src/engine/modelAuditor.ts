@@ -104,11 +104,17 @@ export interface ZeroPointSnapshotEntry {
   value: number | null;
 }
 
+export interface AuditWorkbookOptions {
+  skipCacheParity?: boolean;
+  baselineCheckedCachedCount?: number;
+}
+
 export function auditWorkbook(
   adapted: AdaptedWorkbook,
   engine: IFormulaEngine,
   domain: FinancialDomainModel | null,
   baseZeroSnapshot?: ZeroPointSnapshotEntry[],
+  options?: AuditWorkbookOptions,
 ): ModelAuditReport {
   const contract = auditContract(adapted, engine);
 
@@ -131,45 +137,51 @@ export function auditWorkbook(
         : 'OK';
 
   // Bramka 2: Parzystość Excel cache vs HyperFormula + błędy formuł
+  // Podczas aktywnej symulacji What-If porównywanie ze starym cache z dysku byłoby fałszywym alarmem — sprawdzamy błędy formuł.
   const formulaErrors = engine.getAllFormulaErrors();
   const mismatches: ParityMismatch[] = [];
-  let checkedCachedCount = 0;
+  const skipCacheParity = Boolean(options?.skipCacheParity);
+  let checkedCachedCount = skipCacheParity
+    ? (options?.baselineCheckedCachedCount ?? adapted.formulaCells.length)
+    : 0;
 
-  for (const fc of adapted.formulaCells) {
-    if (fc.excelCachedResult === undefined) continue;
-    checkedCachedCount++;
-    const hfVal = engine.getCellValue({ sheet: fc.sheet, row: fc.row, col: fc.col });
-    if (isDetailedCellError(hfVal)) {
-      mismatches.push({
-        address: fc.address,
-        formula: fc.formula,
-        excelCached: fc.excelCachedResult,
-        hyperformulaValue: String(hfVal.value),
-        diff: null,
-      });
-      continue;
-    }
+  if (!skipCacheParity) {
+    for (const fc of adapted.formulaCells) {
+      if (fc.excelCachedResult === undefined) continue;
+      checkedCachedCount++;
+      const hfVal = engine.getCellValue({ sheet: fc.sheet, row: fc.row, col: fc.col });
+      if (isDetailedCellError(hfVal)) {
+        mismatches.push({
+          address: fc.address,
+          formula: fc.formula,
+          excelCached: fc.excelCachedResult,
+          hyperformulaValue: String(hfVal.value),
+          diff: null,
+        });
+        continue;
+      }
 
-    if (typeof fc.excelCachedResult === 'number' && typeof hfVal === 'number') {
-      const diff = Math.abs(fc.excelCachedResult - hfVal);
-      const tol = Math.max(DEFAULT_PLN_TOLERANCE, 1e-6 * Math.abs(fc.excelCachedResult));
-      if (diff > tol) {
+      if (typeof fc.excelCachedResult === 'number' && typeof hfVal === 'number') {
+        const diff = Math.abs(fc.excelCachedResult - hfVal);
+        const tol = Math.max(DEFAULT_PLN_TOLERANCE, 1e-6 * Math.abs(fc.excelCachedResult));
+        if (diff > tol) {
+          mismatches.push({
+            address: fc.address,
+            formula: fc.formula,
+            excelCached: fc.excelCachedResult,
+            hyperformulaValue: hfVal,
+            diff,
+          });
+        }
+      } else if (fc.excelCachedResult !== hfVal) {
         mismatches.push({
           address: fc.address,
           formula: fc.formula,
           excelCached: fc.excelCachedResult,
           hyperformulaValue: hfVal,
-          diff,
+          diff: null,
         });
       }
-    } else if (fc.excelCachedResult !== hfVal) {
-      mismatches.push({
-        address: fc.address,
-        formula: fc.formula,
-        excelCached: fc.excelCachedResult,
-        hyperformulaValue: hfVal,
-        diff: null,
-      });
     }
   }
 
@@ -357,7 +369,9 @@ export function auditWorkbook(
       status: gate2Status,
       summary:
         gate2Status === 'OK'
-          ? `100% zgodności obliczeniowej (${checkedCachedCount} / ${adapted.formulaCells.length} formuł)`
+          ? skipCacheParity
+            ? `Przeliczono na żywo ${adapted.formulaCells.length} formuł w symulacji (0 błędów)`
+            : `100% zgodności obliczeniowej (${checkedCachedCount} / ${adapted.formulaCells.length} formuł)`
           : gate2Status === 'INFO'
             ? `Przeliczono ${adapted.formulaCells.length} formuł (brak zapisanego cache w pliku)`
             : `Wykryto ${formulaErrors.length} błędów formuł i ${mismatches.length} rozbieżności cache`,

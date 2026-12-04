@@ -276,7 +276,10 @@ export async function createFinancialEngineSession(
     applyMutations(mutations) {
       engine.setInputsBatch(mutations);
       currentDomain = extractDomainModel(engine, adapted);
-      currentAudit = auditWorkbook(adapted, engine, currentDomain, baseZeroVector);
+      currentAudit = auditWorkbook(adapted, engine, currentDomain, baseZeroVector, {
+        skipCacheParity: true,
+        baselineCheckedCachedCount: baseAudit.parity.checkedCachedCount,
+      });
       return { domain: currentDomain, audit: currentAudit };
     },
     reset() {
